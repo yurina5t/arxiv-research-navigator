@@ -2,7 +2,7 @@
 
 Навигатор по научным статьям: собирает статьи arXiv по теме и периоду, отвечает на вопросы («какие подходы к X появились за год?») и строит таблицу сравнения (метод, датасет, метрики), где каждая ячейка подкреплена цитатой из статьи, а непроверенные значения помечены.
 
-Финальный проект курса «Введение в LLM». Отчёты по этапам: чекпоинт 1, чекпоинт 2.
+Финальный проект курса «Введение в LLM». Отчёты по этапам: [чекпоинт 1](docs/checkpoint1_report.md), [чекпоинт 2](docs/checkpoint2_report.md), [чекпоинт 3](docs/checkpoint3_report.md).
 
 ## Как работает
 
@@ -110,7 +110,7 @@ npm run build
 Pop-Location
 ```
 
-Архитектура API: [docs/backend.md](docs/backend.md). Отчёты проекта: [checkpoint 1](docs/checkpoint1_report.md), [checkpoint 2](docs/checkpoint2_report.md). Дизайн интерфейса: [docs/design_system.md](docs/design_system.md).
+Архитектура API: [docs/backend.md](docs/backend.md). Отчёты проекта: [checkpoint 1](docs/checkpoint1_report.md), [checkpoint 2](docs/checkpoint2_report.md), [checkpoint 3](docs/checkpoint3_report.md). Дизайн интерфейса: [docs/design_system.md](docs/design_system.md).
 
 Скриншоты сделаны в Chrome при разрешении 1440×1000. Логотип сделан с помощью ChatGPT, вектор в `frontend/public/brand/` перерисован по этому изображению.
 
