@@ -35,7 +35,9 @@ _PROMPT = ChatPromptTemplate.from_messages(
 
 
 def run(state: GraphState) -> GraphState:
-    chunks = state.get("retrieved_chunks", [])[: settings.top_k_chunks]
+    retrieved = state.get("retrieved_chunks", [])
+    chunks = retrieved[: settings.top_k_chunks]  # по этим фрагментам строится ответ
+    # источники — все фрагменты: на добор для таблицы тоже ведут ссылки из её ячеек
     state["citations"] = [
         {
             "index": index,
@@ -45,7 +47,7 @@ def run(state: GraphState) -> GraphState:
             "url": chunk.get("url", ""),
             "text": chunk.get("text", ""),
         }
-        for index, chunk in enumerate(chunks, start=1)
+        for index, chunk in enumerate(retrieved, start=1)
     ]
 
     if not chunks:

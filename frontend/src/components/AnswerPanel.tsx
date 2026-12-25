@@ -19,6 +19,11 @@ export function AnswerPanel({
 }: AnswerPanelProps) {
   const byId = Object.fromEntries(citations.map((item) => [item.id, item]));
   const papersById = Object.fromEntries(papers.map((item) => [item.id, item]));
+  // среди источников есть и фрагменты, отобранные только для таблицы: под ответом показываем те, на которые он ссылается
+  const cited = new Set(answer.summary.flatMap((block) => block.citationIds));
+  const sources = citations.map((citation, index) => ({ citation, number: index + 1 }));
+  const shown = sources.filter(({ citation }) => cited.has(citation.id));
+  const visible = shown.length > 0 ? shown : sources.slice(0, 5);
 
   return (
     <div className="mx-auto max-w-[1000px] space-y-7">
@@ -73,9 +78,9 @@ export function AnswerPanel({
       </section>
 
       <section>
-        <h3 className="mb-3 text-base font-semibold text-ink">Источники</h3>
+        <h3 className="mb-3 text-base font-semibold text-ink">{shown.length > 0 ? "Источники" : "Найденные фрагменты"}</h3>
         <ol className="space-y-3">
-          {citations.map((citation, index) => {
+          {visible.map(({ citation, number }) => {
             const paper = papersById[citation.paperId];
             return (
               <li
@@ -85,7 +90,7 @@ export function AnswerPanel({
               >
                 <div className="flex items-start gap-3">
                   <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest text-xs text-paper">
-                    {index + 1}
+                    {number}
                   </span>
                   <div className="min-w-0 flex-1">
                     <button

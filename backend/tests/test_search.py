@@ -496,21 +496,25 @@ class BM25SearchTests(unittest.TestCase):
     def test_answer_limits_chunks_and_context(self):
         from app.graph.nodes import answer
 
+        prompts = []
+
         class CapturingChatModel:
             def with_structured_output(self, schema):
-                return RunnableLambda(
-                    lambda payload: schema(answer="Ответ", review="", claims=[])
-                )
+                def reply(payload):
+                    prompts.append(payload.to_string())
+                    return schema(answer="Ответ", review="", claims=[])
+
+                return RunnableLambda(reply)
 
         state = {
             "user_query": "RAG",
             "retrieved_chunks": [
                 {
                     "arxiv_id": str(index),
-                    "text": "x" * 3000,
+                    "text": "x" * 3000 + "конец",
                     "url": "https://example.test",
                 }
-                for index in range(20)
+                for index in range(40)
             ],
         }
         with (
@@ -522,7 +526,11 @@ class BM25SearchTests(unittest.TestCase):
         ):
             result = answer.run(state)
 
-        self.assertEqual(len(result["citations"]), 8)
+        limit = answer.settings.top_k_chunks
+        self.assertIn(f"[{limit}] x", prompts[0])
+        self.assertNotIn(f"[{limit + 1}] x", prompts[0])
+        self.assertNotIn("конец", prompts[0])  # длинный фрагмент обрезан
+        self.assertEqual(len(result["citations"]), 40)  # источники таблицы не теряются
         self.assertEqual(result["answer"], "Ответ")
 
     def test_answer_deadline_skips_llm_and_preserves_citations(self):

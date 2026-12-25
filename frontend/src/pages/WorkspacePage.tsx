@@ -8,7 +8,10 @@ import { PaperCard } from "../components/PaperCard";
 import { PaperDrawer } from "../components/PaperDrawer";
 import { ResizableWorkspace } from "../components/ResizableWorkspace";
 import { SearchForm } from "../components/SearchForm";
+import { EmptyPapers, SearchFailure, SearchProgress, VerificationNotice } from "../components/SearchStatus";
 import { queryBackend, type WorkspaceResult } from "../lib/api";
+import { CORPUS_NOTE } from "../lib/corpus";
+import { networkError, SearchError } from "../lib/errors";
 import type { Citation, Paper, SearchFilters } from "../types";
 
 interface WorkspacePageProps {
@@ -29,7 +32,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
   const [loading, setLoading] = useState(true);
   const [submittedFilters, setSubmittedFilters] = useState(filters);
   const [result, setResult] = useState<WorkspaceResult | null>(null);
-  const [requestError, setRequestError] = useState("");
+  const [requestError, setRequestError] = useState<SearchError | null>(null);
   const [selected, setSelected] = useState<Paper | null>(null);
   const [citationId, setCitationId] = useState<string | undefined>();
   const [navigationOpen, setNavigationOpen] = useState(true);
@@ -50,7 +53,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
     const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
-    setRequestError("");
+    setRequestError(null);
     void queryBackend(submittedFilters, controller.signal)
       .then((response) => {
         if (cancelled) return;
@@ -60,7 +63,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
       })
       .catch((error: unknown) => {
         if (cancelled || (error instanceof DOMException && error.name === "AbortError")) return;
-        setRequestError(error instanceof Error ? error.message : "Не удалось выполнить поиск.");
+        setRequestError(error instanceof SearchError ? error : networkError(error));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -132,7 +135,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
               </button>
             ))}
           </nav>
-          {navigationOpen && <p className="navigation-note text-xs leading-relaxed text-muted">Поиск по корпусу<br />Исследования из arXiv</p>}
+          {navigationOpen && <p className="navigation-note text-xs leading-relaxed text-muted">{CORPUS_NOTE}</p>}
         </aside>
 
         <ResizableWorkspace
@@ -155,25 +158,14 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
             </div>
             <div id="workspace-content" aria-busy={loading}>
               {loading ? (
-                <div className="space-y-3" role="status" aria-label="Подбираем статьи">
-                  <div className="h-8 w-2/3 animate-pulse rounded-lg bg-line/70" />
-                  <div className="h-40 animate-pulse rounded-2xl bg-line/40" />
-                  <div className="h-24 animate-pulse rounded-xl bg-line/30" />
-                </div>
+                <SearchProgress />
               ) : requestError ? (
-                <p className="rounded-xl border border-warn/30 bg-warn-bg/50 px-4 py-3 text-sm text-warn" role="alert">
-                  Не удалось получить ответ от backend: {requestError}
-                </p>
+                <SearchFailure error={requestError} onRetry={() => setSubmittedFilters({ ...submittedFilters })} />
               ) : !result ? (
                 <p className="text-sm text-muted">Введите вопрос и запустите поиск.</p>
               ) : tab === "answer" ? (
                 <div className="space-y-5">
-                  {(result.degraded || result.unverifiedFlags.length > 0) && (
-                    <p className="rounded-lg bg-warn-bg/50 px-3 py-2 text-sm text-warn" role="status">
-                      {result.degraded && `Ограниченный режим${result.errorCode ? ` (${result.errorCode})` : ""}. `}
-                      {result.unverifiedFlags.join(" ")}
-                    </p>
-                  )}
+                  <VerificationNotice flags={result.unverifiedFlags} degraded={result.degraded} errorCode={result.errorCode} />
                   <AnswerPanel answer={result.answer} citations={citations} papers={papers} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
                 </div>
               ) : tab === "papers" ? (
@@ -182,7 +174,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
                   <p className="mt-2 text-sm text-muted">Найдено статей: {papers.length}</p>
                   <div className="mt-5 space-y-3">
                     {papers.map((paper) => <PaperCard key={paper.id} paper={paper} selected={selected?.id === paper.id} onOpen={openPaper} />)}
-                    {papers.length === 0 && <p className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-sm text-muted">По заданным условиям статьи не найдены. Проверьте вопрос, период и категории.</p>}
+                    {papers.length === 0 && <EmptyPapers />}
                   </div>
                 </section>
               ) : (

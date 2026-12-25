@@ -62,7 +62,7 @@ python scripts/build_chunk_index.py
 | --- | --- | --- |
 | `ARXIV_DATA_DIR` | `data/` | Каталог корпуса |
 | `EMBED_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Модель эмбеддингов FAISS |
-| `RAG_TOP_K` | `8` | Число фрагментов для ответа |
+| `RAG_TOP_K` | `20` | Число фрагментов для ответа (1–30) |
 | `LLM_TIMEOUT_SECONDS` | `60` | Таймаут вызова LLM |
 | `LLM_CONNECT_TIMEOUT_SECONDS` | `10` | Таймаут подключения к LLM |
 | `LLM_MAX_RETRIES` | `2` | Число повторов клиента LLM |

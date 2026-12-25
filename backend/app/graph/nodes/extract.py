@@ -13,10 +13,11 @@ from openai import (
 from pydantic import ValidationError
 
 from ...schemas import TableRow
+from ...services.paper_chunks import TABLE_PAPERS, table_chunks
 from ...utils.llm import get_chat_model, llm_error_code, llm_is_configured
 from ..state import GraphState, mark_degraded
 
-MAX_EXTRACTION_CALLS = 5
+MAX_EXTRACTION_CALLS = TABLE_PAPERS
 logger = logging.getLogger(__name__)
 
 _PROMPT = ChatPromptTemplate.from_messages(
@@ -76,7 +77,7 @@ def run(state: GraphState) -> GraphState:
             )
             break
         arxiv_id = str(paper.get("arxiv_id", ""))
-        paper_chunks = chunks_by_paper.get(arxiv_id, [])[:5]
+        paper_chunks = table_chunks(chunks_by_paper.get(arxiv_id, []))
         if not paper_chunks:
             continue
         context = "\n\n".join(

@@ -8,6 +8,7 @@ from fastembed import TextEmbedding
 
 from ...config import settings
 from ...services.corpus import load_chunks, load_papers
+from ...services.paper_chunks import add_table_chunks
 from ...services.search import BM25Search
 from ...services.vector_index import load_faiss_index
 from .base import PaperSource
@@ -114,6 +115,8 @@ class TestSource(PaperSource):
             top_k=top_k,
             max_papers=max_papers,
         )
+        # второй этап: в таблицу каждой статье нужны свои фрагменты, а не доля от общих top_k
+        chunks = add_table_chunks(papers, chunks, self.search_index.chunks)
         return [self._paper_record(paper) for paper in papers], chunks
 
     def get_chunks(
