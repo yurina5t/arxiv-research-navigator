@@ -4,7 +4,7 @@ import { sourceNote, SLOW_AFTER_SECONDS, waitNote } from "../lib/corpus";
 import type { SearchError } from "../lib/errors";
 import type { SearchMode } from "../types";
 
-export function SearchProgress({ initialSeconds = 0, mode }: { initialSeconds?: number; mode?: SearchMode }) {
+export function SearchProgress({ initialSeconds = 0, mode, progress }: { initialSeconds?: number; mode?: SearchMode; progress?: string }) {
   const [seconds, setSeconds] = useState(initialSeconds);
   useEffect(() => {
     const started = Date.now() - initialSeconds * 1000;
@@ -18,6 +18,7 @@ export function SearchProgress({ initialSeconds = 0, mode }: { initialSeconds?: 
         <p className="font-medium text-ink" role="status">
           {seconds >= SLOW_AFTER_SECONDS ? "Дольше обычного, но запрос ещё выполняется" : "Ищем ответ"}
         </p>
+        {progress && <p className="mt-1 text-ink/80" aria-live="polite">{progress}</p>}
         <p className="mt-1 text-muted">{waitNote(mode)}</p>
         <p className="mt-1 text-muted" aria-hidden="true">Прошло {seconds} с</p>
       </div>

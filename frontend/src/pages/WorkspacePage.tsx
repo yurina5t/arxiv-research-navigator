@@ -32,6 +32,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
   const [loading, setLoading] = useState(true);
   const [submittedFilters, setSubmittedFilters] = useState(filters);
   const [result, setResult] = useState<WorkspaceResult | null>(null);
+  const [progress, setProgress] = useState("");
   const [requestError, setRequestError] = useState<SearchError | null>(null);
   const [selected, setSelected] = useState<Paper | null>(null);
   const [citationId, setCitationId] = useState<string | undefined>();
@@ -54,7 +55,11 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
     let cancelled = false;
     setLoading(true);
     setRequestError(null);
-    void queryBackend(submittedFilters, controller.signal)
+    setProgress("");
+    // промежуточные состояния потока: найденные статьи видны до готового ответа
+    const onUpdate = (update: WorkspaceResult) => { if (!cancelled) setResult(update); };
+    const onProgress = (text: string) => { if (!cancelled) setProgress(text); };
+    void queryBackend(submittedFilters, controller.signal, onUpdate, onProgress)
       .then((response) => {
         if (cancelled) return;
         setResult(response);
@@ -158,7 +163,28 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
             </div>
             <div id="workspace-content" aria-busy={loading}>
               {loading ? (
-                <SearchProgress mode={submittedFilters.mode} />
+                result ? (
+                  <div className="space-y-4">
+                    <p className="text-sm text-muted" role="status" aria-live="polite">
+                      {progress || "Обрабатываем запрос"}
+                    </p>
+                    {tab === "answer" ? (
+                      <AnswerPanel answer={result.answer} citations={citations} papers={papers} onOpenPaper={openPaperById} onOpenCitation={openCitation} mode={submittedFilters.mode} />
+                    ) : tab === "papers" ? (
+                      <section className="mx-auto max-w-[1000px]">
+                        <h1 className="text-2xl font-semibold">Статьи</h1>
+                        <p className="mt-2 text-sm text-muted">Найдено статей: {papers.length}</p>
+                        <div className="mt-5 space-y-3">
+                          {papers.map((paper) => <PaperCard key={paper.id} paper={paper} selected={selected?.id === paper.id} onOpen={openPaper} />)}
+                        </div>
+                      </section>
+                    ) : (
+                      <ComparisonTable rows={result.compareRows} papers={papers} citations={citations} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
+                    )}
+                  </div>
+                ) : (
+                  <SearchProgress mode={submittedFilters.mode} progress={progress} />
+                )
               ) : requestError ? (
                 <SearchFailure error={requestError} onRetry={() => setSubmittedFilters({ ...submittedFilters })} />
               ) : !result ? (

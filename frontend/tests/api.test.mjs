@@ -9,10 +9,13 @@ const filters = { query: "Что такое RAG?", from: "2025-11-01", to: "2026
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
+// успешный ответ backend приходит потоком событий; итог — событие done
+const sse = (...events) => events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 const reply = (body, status = 200) => {
-  globalThis.fetch = async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+  const text = typeof body === "string" ? body : status === 200 ? sse(["done", body]) : JSON.stringify(body);
+  globalThis.fetch = async () => new Response(text, { status });
 };
-const ask = (signal = new AbortController().signal, timeout) => queryBackend(filters, signal, timeout);
+const ask = (signal = new AbortController().signal, timeout) => queryBackend(filters, signal, undefined, undefined, timeout);
 const failure = async (promise) => {
   const error = await promise.then(() => assert.fail("ожидали ошибку"), (reason) => reason);
   assert(error instanceof SearchError, String(error));
@@ -23,10 +26,10 @@ test("отправляет вопрос, период и категории", as
   let sent;
   globalThis.fetch = async (url, init) => {
     sent = { url, method: init.method, body: JSON.parse(init.body) };
-    return new Response(JSON.stringify({ answer: "" }));
+    return new Response(sse(["done", { answer: "" }]));
   };
   await ask();
-  assert.equal(sent.url, "http://backend.test/query");
+  assert.equal(sent.url, "http://backend.test/query/stream");
   assert.equal(sent.method, "POST");
   assert.deepEqual(sent.body, {
     question: "Что такое RAG?", mode: "test",
@@ -38,12 +41,38 @@ test("выбранный arXiv передаётся как production, филь�
   let sent;
   globalThis.fetch = async (_url, init) => {
     sent = JSON.parse(init.body);
-    return new Response(JSON.stringify({ answer: "", papers: [] }));
+    return new Response(sse(["done", { answer: "", papers: [] }]));
   };
   await queryBackend({ ...filters, mode: "production" }, new AbortController().signal);
   assert.equal(sent.mode, "production");
   assert.deepEqual(sent.period, { from: filters.from, to: filters.to });
   assert.deepEqual(sent.categories, filters.categories);
+});
+
+test("поток: промежуточные состояния доходят до страницы, итог — событие done", async () => {
+  globalThis.fetch = async () => new Response(sse(
+    ["state", { progress: "Ищем статьи", result: { answer: "", papers: [{ arxiv_id: "2601.1" }] } }],
+    ["done", { answer: "Готово", papers: [{ arxiv_id: "2601.1" }] }],
+  ));
+  const updates = [];
+  const progress = [];
+  const result = await queryBackend(filters, new AbortController().signal, (u) => updates.push(u), (p) => progress.push(p));
+  assert.deepEqual(progress, ["Ищем статьи"]);
+  assert.equal(updates.length, 2);
+  assert.equal(updates[0].papers.length, 1);
+  assert.equal(result.answer.summary[0].text, "Готово");
+});
+
+test("поток: ошибка arXiv внутри потока — понятное сообщение", async () => {
+  reply(sse(["error", { error: { code: "SOURCE_UNAVAILABLE", message: "arXiv недоступен", retryable: true } }]));
+  assert.equal((await failure(ask())).title, "arXiv временно недоступен");
+});
+
+test("поток оборвался без итога — понятная ошибка", async () => {
+  reply(sse(["state", { progress: "Формируем ответ", result: { answer: "" } }]));
+  const error = await failure(ask());
+  assert.equal(error.title, "Не удалось подготовить ответ");
+  assert.match(error.details, /без итогового события/);
 });
 
 test("ошибка arXiv не выдаётся за отсутствие корпуса или сбой модели", async () => {

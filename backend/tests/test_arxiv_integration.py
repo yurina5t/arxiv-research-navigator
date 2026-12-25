@@ -92,6 +92,18 @@ class ArxivIntegrationTests(unittest.TestCase):
         self.assertTrue(response.json()["error"]["retryable"])
         self.assertNotIn("private internal detail", response.text)
 
+    def test_stream_reports_source_failure_with_same_code(self):
+        # поток уже ответил 200, поэтому код ошибки приходит в событии error
+        with patch.object(live.http, "get", side_effect=requests.ConnectionError("private internal detail")):
+            response = self.client.post("/query/stream", json={
+                "question": "context compression", "mode": "production",
+                "period": {"from": "2026-01-01", "to": "2026-02-01"}, "categories": ["cs.CL"],
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("event: error", response.text)
+        self.assertIn('"code": "SOURCE_UNAVAILABLE"', response.text.replace('":"', '": "'))
+        self.assertNotIn("private internal detail", response.text)
+
     def test_metadata_timeout_is_not_reported_as_llm_timeout(self):
         with patch.object(self.source, "search_with_chunks", side_effect=live.LiveSearchTimeout("timeout")):
             response = self.ask()
