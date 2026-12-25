@@ -87,6 +87,14 @@ test("неподтверждённое утверждение и ссылка н
   assert.doesNotMatch(page, /Открыть источник/);
 });
 
+test("статус из потока не вытесняет счётчик и пояснение", () => {
+  const page = ui.html("SearchProgress", { initialSeconds: 7, progress: "Извлекаем таблицу (статья 2 из 5)", skeleton: false });
+  assert.match(page, /Извлекаем таблицу/);
+  assert.match(page, /до минуты/);
+  assert.match(page, /Прошло (<!-- -->)?7/);
+  assert.doesNotMatch(page, /animate-pulse/);
+});
+
 test("подпись над ответом совпадает с выбранным источником", () => {
   const props = { answer: answer([]), citations: [], papers: [], onOpenPaper: noop };
   assert.match(ui.html("AnswerPanel", props), /Ответ по корпусу/);

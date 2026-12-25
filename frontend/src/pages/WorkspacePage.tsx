@@ -55,6 +55,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
     let cancelled = false;
     setLoading(true);
     setRequestError(null);
+    setResult(null); // ответ на прошлый вопрос не должен стоять под новым
     setProgress("");
     // промежуточные состояния потока: найденные статьи видны до готового ответа
     const onUpdate = (update: WorkspaceResult) => { if (!cancelled) setResult(update); };
@@ -78,6 +79,13 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
       controller.abort();
     };
   }, [submittedFilters]);
+
+  // пока раздел пуст, вместо пустой карточки показываем заглушку загрузки
+  const hasPartial = !!result && (
+    tab === "answer" ? result.answer.summary.some((block) => block.text.trim())
+      : tab === "papers" ? result.papers.length > 0
+        : result.compareRows.length > 0
+  );
 
   function openPaper(paper: Paper) {
     setSelected(paper);
@@ -163,12 +171,11 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
             </div>
             <div id="workspace-content" aria-busy={loading}>
               {loading ? (
-                result ? (
-                  <div className="space-y-4">
-                    <p className="text-sm text-muted" role="status" aria-live="polite">
-                      {progress || "Обрабатываем запрос"}
-                    </p>
-                    {tab === "answer" ? (
+                <div className="space-y-4">
+                  {/* счётчик и пояснение видны всё время ожидания, а не только до первого события потока */}
+                  <SearchProgress mode={submittedFilters.mode} progress={progress} skeleton={!hasPartial} />
+                  {hasPartial && result && (
+                    tab === "answer" ? (
                       <AnswerPanel answer={result.answer} citations={citations} papers={papers} onOpenPaper={openPaperById} onOpenCitation={openCitation} mode={submittedFilters.mode} />
                     ) : tab === "papers" ? (
                       <section className="mx-auto max-w-[1000px]">
@@ -180,11 +187,9 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
                       </section>
                     ) : (
                       <ComparisonTable rows={result.compareRows} papers={papers} citations={citations} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
-                    )}
-                  </div>
-                ) : (
-                  <SearchProgress mode={submittedFilters.mode} progress={progress} />
-                )
+                    )
+                  )}
+                </div>
               ) : requestError ? (
                 <SearchFailure error={requestError} onRetry={() => setSubmittedFilters({ ...submittedFilters })} />
               ) : !result ? (

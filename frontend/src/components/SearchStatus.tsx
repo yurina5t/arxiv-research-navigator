@@ -4,7 +4,7 @@ import { sourceNote, SLOW_AFTER_SECONDS, waitNote } from "../lib/corpus";
 import type { SearchError } from "../lib/errors";
 import type { SearchMode } from "../types";
 
-export function SearchProgress({ initialSeconds = 0, mode, progress }: { initialSeconds?: number; mode?: SearchMode; progress?: string }) {
+export function SearchProgress({ initialSeconds = 0, mode, progress, skeleton = true }: { initialSeconds?: number; mode?: SearchMode; progress?: string; skeleton?: boolean }) {
   const [seconds, setSeconds] = useState(initialSeconds);
   useEffect(() => {
     const started = Date.now() - initialSeconds * 1000;
@@ -22,11 +22,13 @@ export function SearchProgress({ initialSeconds = 0, mode, progress }: { initial
         <p className="mt-1 text-muted">{waitNote(mode)}</p>
         <p className="mt-1 text-muted" aria-hidden="true">Прошло {seconds} с</p>
       </div>
-      <div className="space-y-3" aria-hidden="true">
-        <div className="h-8 w-2/3 animate-pulse rounded-lg bg-line/70" />
-        <div className="h-40 animate-pulse rounded-2xl bg-line/40" />
-        <div className="h-24 animate-pulse rounded-xl bg-line/30" />
-      </div>
+      {skeleton && (
+        <div className="space-y-3" aria-hidden="true">
+          <div className="h-8 w-2/3 animate-pulse rounded-lg bg-line/70" />
+          <div className="h-40 animate-pulse rounded-2xl bg-line/40" />
+          <div className="h-24 animate-pulse rounded-xl bg-line/30" />
+        </div>
+      )}
     </div>
   );
 }
