@@ -6,7 +6,8 @@
 
 Шаги:
   1. запрос к arXiv API по словам вопроса (вопрос уже переведён на английский), фильтры по датам и категориям;
-  2. отбор статей по названию и аннотации: BM25 + эмбеддинги, объединение рангов (RRF);
+     если в вопросе есть имя метода или бенчмарка, а в заголовках выдачи его нет, — второй запрос точно по имени;
+  2. отбор статей по названию и аннотации: BM25 + эмбеддинги, объединение рангов (RRF); редкое имя — вперёд;
   3. загрузка HTML (или PDF) и разбивка на фрагменты тем же кодом, что для корпуса; результат кэшируется на диск;
   4. отбор фрагментов внутри статей. Сначала top_k лучших для ответа, затем добор для таблицы сравнения,
      чтобы у каждой статьи было до ``TABLE_CHUNKS`` фрагментов.
@@ -18,6 +19,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
+import os
 import re
 import threading
 import time
@@ -32,6 +35,8 @@ from rank_bm25 import BM25Okapi
 
 from .collect import arxiv_api, fulltext, http
 
+logger = logging.getLogger(__name__)
+
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "data/raw/live"  # data/raw в .gitignore: полные тексты в репозиторий не попадают
 TEXT_HOST = "https://export.arxiv.org"
@@ -45,12 +50,26 @@ TIME_BUDGET = 25.0  # секунд на загрузку всех текстов
 TEXT_TIMEOUT = 10  # секунд ждать один текст: arXiv обычно отвечает быстрее секунды
 SEARCH_TIME_BUDGET = 30.0
 MAX_PER_PAPER = 4  # не больше стольких фрагментов одной статьи среди top_k, чтобы одна статья не вытеснила остальные
+TARGET_CHUNKS = 12  # предел для статьи, полное название которой есть в вопросе
+TITLE_WORDS = 6     # более короткое название («Large Language Model Agents») считаем названием только в кавычках
+SAME_WORDS = 5      # столько первых слов должно совпасть, если конец названия изменился
 
 STOP = frozenset(
     "a an the of for in on to and or with by from at as is are be how what which who why when do does did can could "
     "vs versus using use used via into about between than that this these those it its their there paper papers study "
     "article articles show me find list compare comparison best most recent new main all any not".split()
 )
+# имена, которые встречаются в сотнях статей: искать по ним конкретную работу бесполезно
+COMMON_NAMES = frozenset(
+    "rag llm llms vlm vlms mllm nlp qa gpu cpu api sql json html pdf arxiv bert roberta gpt chatgpt llama qwen gemini "
+    "claude mistral deepseek gemma falcon vicuna lora qlora sft rl rlhf grpo dpo ppo bm25 faiss rrf ndcg mrr rouge "
+    "bleu f1 em mcp kv ocr graphrag".split()
+)
+# общие термины, похожие на имена; с дополнением (CoT-RAG) это уже может быть метод
+COMMON_TERMS = frozenset("sota cot moe slm kg gnn cnn rnn ood phd ehr openai github".split())
+MAX_NAMES = 3
+RARE_NAME = 10     # имя из стольких найденных статей или меньше указывает на конкретную работу
+NAMED_PAPERS = 3   # сколько мест отдать статьям с именем из вопроса, остальные — обычной выдаче
 TABLE_QUERY = ("dataset datasets benchmark benchmarks evaluate evaluation metric metrics experiments results "
                "accuracy F1 recall precision table")
 _lock = threading.Lock()  # одно соединение с arXiv на процесс
@@ -60,6 +79,16 @@ _slots = threading.BoundedSemaphore(2)
 
 class LiveSearchTimeout(requests.Timeout):
     """Истёк бюджет ожидания источника, включая очередь и разбор документа."""
+
+
+_cooldown_until = 0.0  # до этого момента arXiv просил не обращаться (429 с Retry-After)
+MAX_COOLDOWN = 120.0
+MODEL_RETRY = 300.0  # секунд до новой попытки загрузить модель эмбеддингов
+DEFAULT_COOLDOWN = 30.0  # 429 без срока или с датой вместо секунд
+
+
+class ArxivBusy(requests.ConnectionError):
+    """arXiv ограничил частоту запросов. Не ждём с занятым соединением, а сразу сообщаем об этом."""
 
 
 def remaining(deadline: float) -> float:
@@ -91,14 +120,24 @@ def bounded_call(function, deadline: float):
 
 
 def request(url: str, *, deadline: float, host_delay: float, **kwargs):
-    """Включить ожидание общего соединения в deadline."""
+    """Включить ожидание общего соединения в deadline; во время паузы, о которой просил arXiv, не обращаться к нему."""
+    global _cooldown_until
     if not _lock.acquire(timeout=remaining(deadline)):
         raise LiveSearchTimeout("Истекло время ожидания соединения с arXiv")
     try:
+        if time.monotonic() < _cooldown_until:
+            raise ArxivBusy("arXiv просит подождать")
         response = http.get(url, retries=1, host_delay=host_delay,
                             timeout=min(TEXT_TIMEOUT, remaining(deadline)), **kwargs)
         remaining(deadline)
         return response
+    except requests.HTTPError as error:
+        after = error.response.headers.get("Retry-After", "") if error.response is not None else ""
+        if after.isdigit():
+            _cooldown_until = time.monotonic() + min(int(after), MAX_COOLDOWN)
+        elif error.response is not None and error.response.status_code == 429:
+            _cooldown_until = time.monotonic() + DEFAULT_COOLDOWN
+        raise
     finally:
         _lock.release()
 
@@ -113,11 +152,83 @@ def query_terms(query: str) -> list[str]:
     return list(dict.fromkeys(w for w in words if w.casefold() not in STOP and len(w) > 1))[:12]
 
 
-def build_query(query: str, period: dict[str, str] | None, categories: list[str] | None) -> str:
-    terms = query_terms(query)
+def query_names(query: str) -> list[str]:
+    """Имена методов и бенчмарков из вопроса: SproutRAG, GSW, Q-CARE. Общеизвестные сокращения не берём."""
+    if query.isupper():  # вопрос набран капсом: регистр ничего не говорит
+        return []
+    names = []
+    for word in re.findall(r"[^\W_][\w-]*", query):
+        parts = [part for part in word.split("-") if part]
+        if re.sub(r"\d+$", "", parts[0].casefold()) in COMMON_NAMES or word.casefold() in COMMON_NAMES | COMMON_TERMS:
+            continue
+        if re.fullmatch(r"[A-Z]{2,}s", word):  # GPUs, MLLMs: множественное число — это термин, а не имя метода
+            continue
+        # MoE-based, multi-LLM: общий термин с обычным словом; CoT-RAG и SWE-bench остаются именами
+        special = [part for part in parts if not (part.islower() and part.isalpha())]
+        if len(special) < len(parts) and all(
+            {part.casefold(), part.casefold().removesuffix("s")} & (COMMON_NAMES | COMMON_TERMS) for part in special
+        ):
+            continue
+
+        def is_camel(part: str) -> bool:
+            return bool(re.search(r"[a-z]", part) and re.search(r"[A-Z]", part[1:]))
+
+        if len(parts) > 1 and is_camel(parts[0]) and parts[0].casefold() not in COMMON_TERMS:
+            word = parts[0]  # InfiniteVL-Online, EpBench-200: в аннотации обычно только основа
+        camel = any(is_camel(part) for part in parts)
+        acronym = any(len(part) >= 3 and part.isupper() and part.isalpha() for part in parts)
+        letter_name = len(parts) > 1 and all(part.isupper() for part in parts)  # Q-CARE
+        if camel or acronym or letter_name:
+            names.append(word)
+    return list(dict.fromkeys(names))[:MAX_NAMES]
+
+
+def in_text(name: str, text: str) -> bool:
+    """Регистр важен: метод ETC — не «etc.»."""
+    return bool(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text))
+
+
+def mentions(name: str, paper: dict[str, Any]) -> bool:
+    return in_text(name, f"{paper['title']} {paper['abstract']}")
+
+
+def introduces(name: str, paper: dict[str, Any]) -> bool:
+    """Похоже на статью о самом методе, а не на чужое упоминание: имя в заголовке, «We propose X» или «Full Name (X)»."""
+    word = rf"{re.escape(name)}(?!\w)"
+    return in_text(name, paper["title"]) or bool(re.search(
+        rf"\({word}|(?i:\b(?:introduce|propose|present|develop|release|call|name|term)(?:s|d|ed)?)\b[^.;]{{0,80}}?(?<!\w){word}",
+        paper["abstract"]))
+
+
+def target_paper(question: str, papers: list[dict[str, Any]]) -> str | None:
+    """arxiv_id статьи, если в вопросе есть её полное название. Имени метода мало: его упоминают и чужие работы."""
+    text = f" {' '.join(tokenize(question))} "
+    quoted = [tokenize(part) for part in re.findall(r"[«“\"]([^«»“”\"]+)[»”\"]", question)]
+    exact, similar = [], []
+    for paper in papers:
+        words = tokenize(paper["title"])
+        if words in quoted or (len(words) >= TITLE_WORDS and f" {' '.join(words)} " in text):
+            exact.append(paper["arxiv_id"])
+        # авторы меняют конец названия в новой версии: «SproutRAG: … Long-Context RAG» → «SproutRAG: … Long-Document RAG».
+        # Имя до двоеточия должно совпасть целиком, иначе подойдёт любой «Survey of Large Language Models for …»
+        elif ":" in paper["title"]:
+            same = max((len(os.path.commonprefix([words, part])) for part in quoted), default=0)
+            if same >= max(SAME_WORDS, len(words) / 2, len(tokenize(paper["title"].split(":")[0]))):
+                similar.append(paper["arxiv_id"])
+    found = exact or similar
+    return found[0] if len(found) == 1 else None  # названы две статьи — им нужны равные доли
+
+
+def build_query(query: str, period: dict[str, str] | None, categories: list[str] | None,
+                names: list[str] | None = None) -> str:
+    """Любое из слов вопроса в аннотации; если заданы names — точное имя в названии или аннотации."""
+    terms = names or query_terms(query)
     if not terms:
         return ""
-    parts = ["(" + " OR ".join(f'abs:"{w}"' if "-" in w else f"abs:{w}" for w in terms) + ")"]
+    if names:
+        parts = ["(" + " OR ".join(f'ti:"{name}" OR abs:"{name}"' for name in names) + ")"]
+    else:
+        parts = ["(" + " OR ".join(f'abs:"{w}"' if "-" in w else f"abs:{w}" for w in terms) + ")"]
     cats = [c for c in categories or [] if re.fullmatch(r"[A-Za-z-]+(\.[A-Za-z-]+)?", c)]
     if cats:
         parts.append("(" + " OR ".join(f"cat:{c}" for c in cats) + ")")
@@ -184,6 +295,8 @@ class LiveArxivSource:
         self._paper_records: dict[str, dict[str, Any]] = {}
         self._records_lock = threading.Lock()
         self._embedding_lock = threading.Lock()
+        self._retry_model_at = 0.0
+        self.dense_problem = ""  # почему отбор идёт только по словам; пусто — эмбеддинги работают
         self.notes = []
 
     @property
@@ -207,11 +320,11 @@ class LiveArxivSource:
             return []
         deadline = time.monotonic() + SEARCH_TIME_BUDGET
 
-        def fetch():
+        def fetch(search_query: str):
             for attempt in range(2):
                 try:
                     response = request(arxiv_api.API, deadline=deadline, host_delay=3.0, params={
-                        "search_query": q, "start": 0, "max_results": CANDIDATES,
+                        "search_query": search_query, "start": 0, "max_results": CANDIDATES,
                         "sortBy": "relevance", "sortOrder": "descending",
                     })
                     break
@@ -230,13 +343,36 @@ class LiveArxivSource:
                 raise requests.HTTPError("arXiv отклонил поисковый запрос")
             return [e for e in entries if "/abs/" in e.get("id", "")]
 
-        entries = bounded_call(fetch, deadline)
-        papers = [self._record(arxiv_api.parse_entry(e)) for e in entries]
+        def find(search_query: str) -> list[dict[str, Any]]:
+            entries = bounded_call(lambda: fetch(search_query), deadline)
+            return [self._record(arxiv_api.parse_entry(e)) for e in entries]
+
+        papers = find(q)
+        # Имени нет ни в одном заголовке — ищем его точным запросом. Упоминания в чужой аннотации мало:
+        # обзор «сравниваем методы, включая X» не заменяет саму статью об X.
+        names = query_names(query)
+        missing = [name for name in names if not any(in_text(name, p["title"]) for p in papers)]
+        if missing:
+            try:
+                known = {p["arxiv_id"] for p in papers}
+                papers += [p for p in find(build_query(query, period, categories, missing))
+                           if p["arxiv_id"] not in known and any(mentions(name, p) for name in missing)]
+            except requests.RequestException as error:  # отвечаем по обычной выдаче, но не молчим
+                logger.warning("arXiv name search failed: %s", type(error).__name__)
+                self.notes.append(f"Поиск по названию {', '.join(missing)} не завершился: "
+                                  "нужной статьи может не быть в выдаче")
         if not papers:
             return []
         texts = [f"{p['title']}. {p['abstract']}" for p in papers]
-        order = np.argsort(-rrf(bm25(texts, query), self._similarity(query, texts)), kind="stable")
-        selected = [papers[i] for i in order[: min(max_papers, self.max_papers)]]
+        order = np.argsort(-self._scores(query, texts), kind="stable")
+        ranked = [papers[i] for i in order]
+        # общие слова вопроса перевешивают редкое имя в BM25 и эмбеддингах, поэтому такие статьи поднимаем явно
+        rare = [name for name in names if 0 < sum(mentions(name, p) for p in papers) <= RARE_NAME]
+        # частое имя (бенчмарк из десятков работ) поднимает только статьи, которые его вводят
+        named = [p for p in ranked if any(mentions(name, p) for name in rare) or any(introduces(name, p) for name in names)]
+        named.sort(key=lambda p: not any(introduces(name, p) for name in names))
+        first = named[:NAMED_PAPERS]
+        selected = (first + [p for p in ranked if p not in first])[: min(max_papers, self.max_papers)]
         with self._records_lock:
             for paper in selected:
                 self._paper_records[paper["arxiv_id"]] = paper
@@ -324,7 +460,8 @@ class LiveArxivSource:
 
     # --- отбор фрагментов ---------------------------------------------------------------------------------------
 
-    def select(self, query: str, by_paper: list[list[dict[str, Any]]], top_k: int) -> list[dict[str, Any]]:
+    def select(self, query: str, by_paper: list[list[dict[str, Any]]], top_k: int,
+               target: str | None = None) -> list[dict[str, Any]]:
         """top_k лучших фрагментов для ответа, затем добор до TABLE_CHUNKS на статью для таблицы."""
         if top_k <= 0:
             return []
@@ -337,15 +474,16 @@ class LiveArxivSource:
         if not pool:
             return []
         texts = [c["text"] for c in pool]
-        order = np.argsort(-rrf(bm25(texts, query), self._similarity(query, texts)), kind="stable")
-        # одна статья не занимает весь ответ, если статей несколько
+        order = np.argsort(-self._scores(query, texts), kind="stable")
+        # одна статья не занимает весь ответ, если статей несколько; статье, о которой спросили, отдаём больше места
         paper_count = sum(bool(c) for c in by_paper)
         limit = top_k if paper_count < 2 else max(MAX_PER_PAPER, (top_k + paper_count - 1) // paper_count)
         count: dict[str, int] = {}
         chosen: list[dict[str, Any]] = []
         for i in order:
             c = pool[i]
-            if len(chosen) < top_k and count.get(c["arxiv_id"], 0) < limit:
+            allowed = max(limit, TARGET_CHUNKS) if c["arxiv_id"] == target else limit
+            if len(chosen) < top_k and count.get(c["arxiv_id"], 0) < allowed:
                 chosen.append(c)
                 count[c["arxiv_id"]] = count.get(c["arxiv_id"], 0) + 1
         # Отдельный набор для таблицы: как в двухэтапном поиске по корпусу.
@@ -364,12 +502,13 @@ class LiveArxivSource:
         return result
 
     def search_with_chunks(self, query: str, period: dict[str, str] | None, categories: list[str] | None,
-                           max_papers: int, top_k: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                           max_papers: int, top_k: int, question: str = "") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """question — вопрос пользователя до перевода: перевод часто сокращает название статьи."""
         if top_k <= 0:
             self.notes = []
             return [], []
         papers = self.search(query, period, categories, max_papers, top_k)
-        return papers, self._chunks_for(papers, query, top_k)
+        return papers, self._chunks_for(papers, query, top_k, target_paper(question or query, papers))
 
     def get_chunks(self, paper_ids: list[str], query: str, period: dict[str, str] | None,
                    categories: list[str] | None, max_papers: int, top_k: int) -> list[dict[str, Any]]:
@@ -381,9 +520,24 @@ class LiveArxivSource:
                       for i in paper_ids[: min(max_papers, self.max_papers)]]
         return self._chunks_for(papers, query, top_k)
 
-    def _chunks_for(self, papers: list[dict[str, Any]], query: str, top_k: int) -> list[dict[str, Any]]:
+    def _chunks_for(self, papers: list[dict[str, Any]], query: str, top_k: int,
+                    target: str | None = None) -> list[dict[str, Any]]:
         deadline = time.monotonic() + TIME_BUDGET
-        return self.select(query, [self.load_chunks(p, deadline) for p in papers], top_k)
+        return self.select(query, [self.load_chunks(p, deadline) for p in papers], top_k, target)
+
+    def _scores(self, query: str, texts: list[str]) -> np.ndarray:
+        """BM25 и эмбеддинги вместе; если модель эмбеддингов недоступна — только BM25."""
+        words = bm25(texts, query)
+        if time.monotonic() >= self._retry_model_at:
+            try:
+                scores = rrf(words, self._similarity(query, texts))
+                self.dense_problem = ""
+                return scores
+            except Exception:  # noqa: BLE001 — нет сети к хранилищу моделей, повреждён кэш
+                logger.exception("Embedding model is unavailable; using BM25 only")
+                self._retry_model_at = time.monotonic() + MODEL_RETRY
+                self.dense_problem = "Не удалось загрузить модель эмбеддингов."
+        return rrf(words)
 
     def _similarity(self, query: str, texts: list[str]) -> np.ndarray:
         with self._embedding_lock:

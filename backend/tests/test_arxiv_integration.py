@@ -122,6 +122,16 @@ class ArxivIntegrationTests(unittest.TestCase):
         self.assertIn("В arXiv", response.json()["answer"])
         self.assertNotIn("загрузите полный текст корпуса", response.json()["answer"])
 
+    def test_search_works_without_embedding_model(self):
+        self.source._embed_model = None
+        with patch.object(live.http, "get", self.get), patch("fastembed.TextEmbedding", side_effect=ValueError("no model")) as model:
+            first, second = self.ask(), self.ask()
+        for response in (first, second):
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(response.json()["papers"]), 2)
+            self.assertTrue(any("модель эмбеддингов" in flag for flag in response.json()["unverified_flags"]))
+        self.assertEqual(model.call_count, 1)  # не пробуем загрузить модель на каждый запрос
+
     def test_text_failure_preserves_articles_abstracts_and_warning(self):
         def metadata_only(url, **kwargs):
             if "/api/query" in url:

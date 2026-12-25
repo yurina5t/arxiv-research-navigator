@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -82,6 +83,118 @@ class LiveTests(unittest.TestCase):
         self.assertEqual([p["arxiv_id"] for p in papers], ["2601.00002", "2601.00003"])
         self.assertEqual(papers[0]["published"], "2026-01-02")
         self.assertEqual(papers[0]["source"], "arxiv")
+
+    def test_names_are_recognised_but_common_abbreviations_are_not(self):
+        for query, names in {
+            "How much did PixSearch gain on CRAG-MM?": ["PixSearch", "CRAG-MM"],
+            "Which components does GSW have on EpBench-200?": ["GSW", "EpBench"],
+            "InfiniteVL-Online and Q-CARE": ["InfiniteVL", "Q-CARE"],
+            "Which GPUs and APIs do MLLMs and SLMs need, SOTA CoT and MoE for KGs": [],
+            "CoT-RAG and GNNs": ["CoT-RAG"],
+            "MoE-based, multi-LLM, non-RAG and GPUs-accelerated systems, OOD-detection, long-context models": [],
+            "SWE-bench, HippoRAG-based and ReAct agents": ["SWE-bench", "HippoRAG", "ReAct"],
+            "LLM agents with RAG, GPT-4o, Llama-3.1 and BM25 for long-context QA": [],
+        }.items():
+            self.assertEqual(live.query_names(query), names, query)
+
+    def names_get(self, url, **kw):
+        """Обычный запрос возвращает посторонние статьи, запрос по имени — нужную и однофамильца в нижнем регистре."""
+        self.calls.append((url, kw))
+        if 'ti:"' not in kw["params"]["search_query"]:
+            return self.get(url, **kw)
+        return Response(FEED.format(
+            ENTRY.format(id="2601.00009", title="Other", text="Images, sounds, etc and more.")
+            + ENTRY.format(id="2601.00007", title="Baselines", text="We compare with ETC and others.")
+            + ENTRY.format(id="2601.00008", title="ETC for retrieval timing", text="Entropy trend.")))
+
+    def test_rare_name_is_searched_separately_and_goes_first(self):
+        with patch.object(live.http, "get", self.names_get):
+            papers = self.source.search("On which models was ETC tested", None, ["cs.CL"], 20, 8)
+        ids = [p["arxiv_id"] for p in papers]
+        self.assertEqual(ids[:2], ["2601.00008", "2601.00007"])
+        self.assertNotIn("2601.00009", ids)  # «etc» — не ETC
+        self.assertEqual(len(ids), 5)
+        self.assertIn("(cat:cs.CL)", self.calls[-1][1]["params"]["search_query"])
+
+    def test_name_search_failure_keeps_ordinary_results(self):
+        def get(url, **kw):
+            if 'ti:"' in kw["params"]["search_query"]:
+                raise live.requests.ConnectionError("down")
+            return self.get(url, **kw)
+
+        with patch.object(live.http, "get", get), self.assertLogs("navigator.live", "WARNING") as logs:
+            papers = self.source.search("On which models was ETC tested", None, None, 20, 8)
+        self.assertEqual(len(papers), 3)
+        self.assertEqual(len(self.source.notes), 1)
+        self.assertIn("ETC", self.source.notes[0])
+        self.assertIn("ConnectionError", logs.output[0])
+
+    def test_someone_elses_mention_does_not_cancel_name_search(self):
+        def get(url, **kw):
+            self.calls.append((url, kw))
+            survey = ENTRY.format(id="2601.00004", title="A survey", text="We compare methods, including PixSearch.")
+            if 'ti:"' not in kw["params"]["search_query"]:
+                return Response(FEED.format(survey))
+            return Response(FEED.format(survey + ENTRY.format(
+                id="2601.00005", title="Region search", text="We propose a simple system named PixSearch.")))
+
+        with patch.object(live.http, "get", get):
+            papers = self.source.search("PixSearch latency", None, None, 20, 8)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual([p["arxiv_id"] for p in papers], ["2601.00005", "2601.00004"])
+
+    def test_name_in_title_needs_no_second_request(self):
+        def get(url, **kw):
+            self.calls.append((url, kw))
+            return Response(FEED.format(ENTRY.format(id="2601.00006", title="PixSearch: regions", text="Search.")))
+
+        with patch.object(live.http, "get", get):
+            self.source.search("PixSearch latency", None, None, 20, 8)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_rate_limit_is_reported_at_once_and_pause_is_respected(self):
+        self.addCleanup(setattr, live, "_cooldown_until", 0.0)
+        calls = []
+
+        class Limited:
+            status_code, headers = 429, {"Retry-After": "60"}
+
+            def raise_for_status(self):
+                raise live.requests.HTTPError("429", response=self)
+
+        with (
+            patch.object(live.http._session, "request", lambda *a, **k: calls.append(a) or Limited()),
+            patch.object(live.http, "_last_call", {}),
+            patch.object(live.http.time, "sleep") as sleep,
+        ):
+            for _ in range(3):
+                started = time.monotonic()
+                with self.assertRaises(live.requests.ConnectionError):
+                    self.source.search("RAG compression", None, None, 20, 8)
+                self.assertLess(time.monotonic() - started, 1)
+            self.assertEqual(len(calls), 1)  # во время паузы к arXiv не обращаемся
+            self.assertNotIn(60, [call.args[0] for call in sleep.call_args_list])
+        for headers in ({}, {"Retry-After": "Fri, 25 Dec 2026 20:00:00 GMT"}):  # срок не назван — пауза по умолчанию
+            live._cooldown_until, Limited.headers = 0.0, headers
+            calls.clear()
+            with (
+                patch.object(live.http._session, "request", lambda *a, **k: calls.append(a) or Limited()),
+                patch.object(live.http, "_last_call", {}),
+            ):
+                for pid in ("2601.1", "2601.2", "2601.3"):
+                    self.source.load_chunks({"arxiv_id": pid, "abstract": "text"})
+            self.assertEqual(len(calls), 1)
+        live._cooldown_until = 0.0
+        with patch.object(live.http, "get", self.get):
+            self.assertTrue(self.source.search("RAG compression", None, None, 20, 8))
+
+    def test_uppercase_question_has_no_names(self):
+        self.assertEqual(live.query_names("WHAT IS RETRIEVAL AUGMENTED GENERATION"), [])
+
+    def test_ordinary_question_makes_one_request(self):
+        with patch.object(live.http, "get", self.get):
+            self.source.search("RAG context compression methods", None, None, 20, 8)
+        self.assertEqual(len(self.calls), 1)
 
     def test_every_paper_gets_enough_chunks_for_table(self):
         papers, chunks = self.run_query(top_k=8)
@@ -254,6 +367,44 @@ class LiveTests(unittest.TestCase):
         marked = [c for c in result if c.get("for_table")]
         self.assertEqual(len(marked), live.TABLE_CHUNKS)
         self.assertIn("p#experiments", [c["chunk_id"] for c in marked])
+
+    def test_target_paper_needs_full_title(self):
+        papers = [{"arxiv_id": "a", "title": "SproutRAG: Attention-Guided Tree Search for Documents"},
+                  {"arxiv_id": "b", "title": "Dense Retrieval"},
+                  {"arxiv_id": "c", "title": "A Survey of Secure Generation Systems"},
+                  {"arxiv_id": "d", "title": "Large Language Model Agents"}]
+        for question, expected in (
+            ("В статье «SproutRAG: Attention-Guided Tree Search for Documents»: какой энкодер?", "a"),
+            ("что в sproutrag attention guided tree search for documents про энкодер", "a"),
+            ("Какой энкодер у SproutRAG?", None),                      # только имя метода
+            ("Как работает dense retrieval?", None),                   # короткое название как обычные слова
+            ("В статье «Dense Retrieval»: какой энкодер?", "b"),
+            ("Сравни «SproutRAG: Attention-Guided Tree Search for Documents» и «Dense Retrieval»", None),
+            ("В статье «SproutRAG: Attention-Guided Tree Search for Books»: что дальше?", "a"),  # конец изменён
+            ("В статье «A Survey of Secure Generation Methods»: что дальше?", None),   # похожий обзор
+            ("How do large language model agents use tools?", None),                   # обычные слова
+            ("В статье «A Survey of Secure Agents»: что дальше?", None),               # другая статья
+            ("a survey of secure generation methods", None),                           # без кавычек — не название
+            ("", None),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(live.target_paper(question, papers), expected)
+
+    def test_only_target_paper_gets_more_chunks(self):
+        by_paper = [[{"arxiv_id": p, "chunk_id": f"{p}#{i}", "type": "paragraph", "source": "html", "url": "u",
+                      "text": "Context compression and memory discussion. " * 5} for i in range(15)] for p in "abcde"]
+        count = lambda target: Counter(  # noqa: E731
+            c["arxiv_id"] for c in self.source.select("context compression", by_paper, 20, target)[:20])
+        self.assertEqual(count(None), dict.fromkeys("abcde", 4))
+        result = count("c")
+        self.assertEqual((result["c"], sum(result.values())), (live.TARGET_CHUNKS, 20))
+        self.assertLessEqual(max(n for p, n in result.items() if p != "c"), 4)
+
+    def test_original_question_selects_target_when_translation_drops_title(self):
+        with patch.object(live.http, "get", self.get), patch.object(self.source, "select", return_value=[]) as select:
+            self.source.search_with_chunks("compression encoder", None, None, 5, 20,
+                                           question="В статье «Context compression»: какой энкодер?")
+        self.assertEqual(select.call_args.args[-1], "2601.00002")
 
 
 if __name__ == "__main__":
