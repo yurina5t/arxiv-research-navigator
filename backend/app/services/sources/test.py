@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,12 @@ from ...services.paper_chunks import add_table_chunks
 from ...services.search import BM25Search
 from ...services.vector_index import load_faiss_index
 from .base import PaperSource
+
+logger = logging.getLogger(__name__)
+# почему поиск идёт только по словам: несовпадение индекса с корпусом не выдаём за отсутствие файла или сети
+INDEX_MISSING = "Индекс FAISS не найден."
+INDEX_MISMATCH = "Индекс FAISS не соответствует корпусу, его нужно перестроить."
+MODEL_UNAVAILABLE = "Не удалось загрузить модель эмбеддингов: проверьте интернет и перезапустите сервер."
 
 
 @lru_cache(maxsize=4)
@@ -31,12 +38,21 @@ def _load_search(
             Path(manifest_path),
             model_name,
         )
-    except (FileNotFoundError, ValueError):
+    except (FileNotFoundError, ValueError) as error:
+        logger.warning("Dense index is not used: %s", error)
         faiss_index = None
         embed_model = None
+        problem = INDEX_MISSING if isinstance(error, FileNotFoundError) else INDEX_MISMATCH
     else:
-        embed_model = TextEmbedding(model_name=model_name, threads=threads)
-    return BM25Search(
+        problem = ""
+        try:
+            embed_model = TextEmbedding(model_name=model_name, threads=threads)
+        except Exception:  # нет сети при первом запуске, повреждён кэш: поиск по словам от модели не зависит
+            logger.exception("Embedding model is unavailable; using BM25 only")
+            faiss_index = None
+            embed_model = None
+            problem = MODEL_UNAVAILABLE
+    search = BM25Search(
         load_papers(papers_path),
         chunks,
         faiss_index=faiss_index,
@@ -45,6 +61,8 @@ def _load_search(
         ],
         embed_model=embed_model,
     )
+    search.dense_problem = problem
+    return search
 
 
 class TestSource(PaperSource):

@@ -62,7 +62,8 @@ def run(state: GraphState) -> GraphState:
     rows = state.get("table", [])
     for row in rows:
         row.setdefault("display", _original_display(row))
-    if not rows:
+    filled = [index for index, row in enumerate(rows) if any(str(row.get(field) or "") for field in TRANSLATED_FIELDS)]
+    if not filled:
         return state
 
     deadline = state.get("deadline_monotonic")
@@ -83,8 +84,8 @@ def run(state: GraphState) -> GraphState:
         return state
 
     payload = [
-        {"row_index": index, **{field: row.get(field, "") for field in TRANSLATED_FIELDS}}
-        for index, row in enumerate(rows)
+        {"row_index": index, **{field: rows[index].get(field, "") for field in TRANSLATED_FIELDS}}
+        for index in filled
     ]
     try:
         structured_llm = get_chat_model().with_structured_output(_TableTranslation)
@@ -126,7 +127,7 @@ def run(state: GraphState) -> GraphState:
         for field in TRANSLATED_FIELDS:
             original = str(row.get(field, ""))
             translated = getattr(translation, field).strip()
-            if not translated:
+            if not translated or not original:  # пустую ячейку перевод не заполняет
                 continue
             problem = translation_problem(original, translated)
             if problem:

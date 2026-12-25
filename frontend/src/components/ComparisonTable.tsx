@@ -39,6 +39,16 @@ export function ComparisonTable({
     });
   }
 
+  if (rows.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-sm leading-relaxed text-muted" role="status">
+        {papers.length > 0
+          ? "Таблицу сравнения составить не удалось. Найденные статьи — на вкладке «Статьи»."
+          : "Сравнивать нечего: по выбранным условиям статьи не найдены."}
+      </p>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3">
@@ -91,8 +101,15 @@ export function ComparisonTable({
                       {paper?.arxivId}
                     </p>
                   </th>
-                  {COMPARE_COLUMNS.map((column) => {
+                  {row.problem ? (
+                    <td colSpan={COMPARE_COLUMNS.length} className="px-4 py-4 align-top text-muted">
+                      {row.problem}
+                    </td>
+                  ) : COMPARE_COLUMNS.map((column) => {
                     const cell = row.cells[column.key];
+                    if (cell.empty) {
+                      return <td key={column.key} className="px-4 py-4 align-top text-muted">{cell.value}</td>;
+                    }
                     return (
                       <td key={column.key} className="px-2 py-2 align-top">
                         <button
