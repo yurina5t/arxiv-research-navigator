@@ -22,7 +22,8 @@ def replay(client, row, query):
     from backend.app.schemas import AnswerOutput
 
     response = request(client, row["id"], query)["response"]
-    citations = response["citations"]
+    # Ответы пилота строились по первым фрагментам выдачи. Дальше API отдаёт добор для таблицы.
+    citations = response["citations"][: len(row["chunk_ids"])]
     if [c["chunk_id"] for c in citations] != row["chunk_ids"]:
         raise ValueError(f"{row['id']}: выдача отличается от сохранённой")
     output = AnswerOutput.model_validate(row["output"])
