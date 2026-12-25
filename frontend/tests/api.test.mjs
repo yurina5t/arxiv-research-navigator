@@ -34,6 +34,26 @@ test("отправляет вопрос, период и категории", as
   });
 });
 
+test("выбранный arXiv передаётся как production, фильтры сохраняются", async () => {
+  let sent;
+  globalThis.fetch = async (_url, init) => {
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({ answer: "", papers: [] }));
+  };
+  await queryBackend({ ...filters, mode: "production" }, new AbortController().signal);
+  assert.equal(sent.mode, "production");
+  assert.deepEqual(sent.period, { from: filters.from, to: filters.to });
+  assert.deepEqual(sent.categories, filters.categories);
+});
+
+test("ошибка arXiv не выдаётся за отсутствие корпуса или сбой модели", async () => {
+  reply({ error: { code: "SOURCE_UNAVAILABLE", message: "arXiv недоступен", retryable: true } }, 503);
+  const error = await failure(ask());
+  assert.equal(error.title, "arXiv временно недоступен");
+  assert.match(error.hint, /Наш корпус/);
+  assert.doesNotMatch(error.hint, /не подготовлены|языковая модель/);
+});
+
 test("связывает утверждения, источники и ячейки таблицы", async () => {
   reply({
     answer: "Полный ответ",

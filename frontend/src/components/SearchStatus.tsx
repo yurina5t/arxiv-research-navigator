@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, RotateCw } from "lucide-react";
-import { CORPUS_NOTE, SLOW_AFTER_SECONDS, WAIT_NOTE } from "../lib/corpus";
+import { sourceNote, SLOW_AFTER_SECONDS, waitNote } from "../lib/corpus";
 import type { SearchError } from "../lib/errors";
+import type { SearchMode } from "../types";
 
-export function SearchProgress({ initialSeconds = 0 }: { initialSeconds?: number }) {
+export function SearchProgress({ initialSeconds = 0, mode }: { initialSeconds?: number; mode?: SearchMode }) {
   const [seconds, setSeconds] = useState(initialSeconds);
   useEffect(() => {
     const started = Date.now() - initialSeconds * 1000;
@@ -17,7 +18,7 @@ export function SearchProgress({ initialSeconds = 0 }: { initialSeconds?: number
         <p className="font-medium text-ink" role="status">
           {seconds >= SLOW_AFTER_SECONDS ? "Дольше обычного, но запрос ещё выполняется" : "Ищем ответ"}
         </p>
-        <p className="mt-1 text-muted">{WAIT_NOTE}</p>
+        <p className="mt-1 text-muted">{waitNote(mode)}</p>
         <p className="mt-1 text-muted" aria-hidden="true">Прошло {seconds} с</p>
       </div>
       <div className="space-y-3" aria-hidden="true">
@@ -57,6 +58,7 @@ export function SearchFailure({ error, onRetry }: { error: SearchError; onRetry:
 
 /** Что сказать человеку, если backend вернул ответ в ограниченном режиме (degraded). */
 const DEGRADED_NOTES: Record<string, string> = {
+  SOURCE_PARTIAL: "При получении текстов возникли ограничения. Некоторые статьи могут быть представлены только аннотацией. Проверьте подробности и источники.",
   LLM_UNAVAILABLE: "Языковая модель не ответила, поэтому ответ или таблица неполные. Найденные статьи и цитаты сохранены.",
   LLM_TIMEOUT: "Языковая модель не ответила вовремя, поэтому ответ или таблица неполные. Найденные статьи и цитаты сохранены.",
   LLM_BAD_RESPONSE: "Языковая модель вернула ответ в неверном виде, поэтому часть результата пропущена. Найденные статьи и цитаты сохранены.",
@@ -89,11 +91,11 @@ export function VerificationNotice({ flags, degraded = false, errorCode }: { fla
   );
 }
 
-export function EmptyPapers() {
+export function EmptyPapers({ mode }: { mode?: SearchMode }) {
   return (
     <p className="rounded-xl border border-dashed border-line bg-card px-4 py-8 text-sm leading-relaxed text-muted">
       По этим условиям статьи не найдены. Попробуйте расширить период, добавить категории или сформулировать вопрос иначе.{" "}
-      {CORPUS_NOTE}
+      {sourceNote(mode)}
     </p>
   );
 }

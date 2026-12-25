@@ -17,6 +17,10 @@ def run(state: GraphState) -> GraphState:
     state["retrieved_papers"] = papers
     state["retrieved_chunks"] = chunks
     state["sources_searched"] = len(papers)
+    notes = getattr(source, "notes", [])
+    if notes:
+        mark_degraded(state, "SOURCE_PARTIAL", "При получении источников возникли ограничения; проверьте предупреждения.")
+        state["unverified_flags"] = list(dict.fromkeys(state["unverified_flags"] + notes))
     search_index = getattr(source, "search_index", None)
     if search_index is not None and not search_index.dense_available:
         mark_degraded(

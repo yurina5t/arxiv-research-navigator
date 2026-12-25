@@ -267,7 +267,7 @@ class BM25SearchTests(unittest.TestCase):
         self.assertIn("text", chunks[0])
         self.assertIn("url", chunks[0])
 
-    def test_graph_production_mode_uses_stub_source_through_collect(self):
+    def test_graph_production_mode_uses_selected_source(self):
         state = {
             "user_query": "RAG",
             "mode": "production",
@@ -286,6 +286,7 @@ class BM25SearchTests(unittest.TestCase):
         }
 
         with (
+            patch("app.services.sources.factory._live_source", return_value=ProductionSource(stub_count=10)),
             patch("app.graph.nodes.query_parse.llm_is_configured", return_value=False),
             patch("app.graph.nodes.answer.llm_is_configured", return_value=False),
             patch("app.graph.nodes.extract.llm_is_configured", return_value=False),

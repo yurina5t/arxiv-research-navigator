@@ -28,6 +28,13 @@ function detailText(detail: unknown): string {
 /** status — HTTP-код, code — код ошибки из ответа backend ({error: {code, ...}}), если он есть. */
 export function errorFromStatus(status: number, detail?: unknown, code?: string): SearchError {
   const details = [`HTTP ${status}`, code, detailText(detail)].filter(Boolean).join(": ");
+  if (code === "SOURCE_UNAVAILABLE") {
+    return new SearchError(
+      "arXiv временно недоступен",
+      "Повторите поиск позже или выберите «Наш корпус», чтобы искать без подключения к arXiv.",
+      details,
+    );
+  }
   if (status === 504 || code === "LLM_TIMEOUT") {
     return new SearchError(
       "Языковая модель не ответила вовремя",

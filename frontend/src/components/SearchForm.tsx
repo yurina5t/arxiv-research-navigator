@@ -35,6 +35,29 @@ export function SearchForm({
         onSubmit();
       }}
     >
+      <fieldset className="flex flex-wrap items-center gap-2" disabled={loading}>
+        <legend className="sr-only">Где искать</legend>
+        {([
+          ["test", "Наш корпус"],
+          ["production", "arXiv · интернет"],
+        ] as const).map(([mode, label]) => (
+          <label key={mode} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${
+            (filters.mode ?? "test") === mode
+              ? "border-forest/20 bg-forest text-paper"
+              : "border-line bg-card text-muted hover:border-forest/30"
+          }`}>
+            <input
+              type="radio"
+              name="search-source"
+              value={mode}
+              checked={(filters.mode ?? "test") === mode}
+              onChange={() => onChange({ ...filters, mode })}
+              className="accent-forest"
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <div
         className={`flex items-center gap-2 rounded-2xl border border-line bg-card shadow-sm transition focus-within:border-forest/40 focus-within:ring-2 focus-within:ring-forest/10 ${
           compact ? "p-2 pl-3 sm:pl-4" : "p-2.5 pl-3 sm:pl-5"

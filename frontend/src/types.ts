@@ -26,7 +26,10 @@ export interface Citation {
   verified?: boolean;
 }
 
+export type SearchMode = "test" | "production";
+
 export interface SearchFilters {
+  mode?: SearchMode;
   query: string;
   from: string;
   to: string;

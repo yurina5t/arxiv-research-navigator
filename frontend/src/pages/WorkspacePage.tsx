@@ -10,7 +10,7 @@ import { ResizableWorkspace } from "../components/ResizableWorkspace";
 import { SearchForm } from "../components/SearchForm";
 import { EmptyPapers, SearchFailure, SearchProgress, VerificationNotice } from "../components/SearchStatus";
 import { queryBackend, type WorkspaceResult } from "../lib/api";
-import { CORPUS_NOTE } from "../lib/corpus";
+import { sourceNote } from "../lib/corpus";
 import { networkError, SearchError } from "../lib/errors";
 import type { Citation, Paper, SearchFilters } from "../types";
 
@@ -135,7 +135,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
               </button>
             ))}
           </nav>
-          {navigationOpen && <p className="navigation-note text-xs leading-relaxed text-muted">{CORPUS_NOTE}</p>}
+          {navigationOpen && <p className="navigation-note text-xs leading-relaxed text-muted">{sourceNote(submittedFilters.mode)}</p>}
         </aside>
 
         <ResizableWorkspace
@@ -158,7 +158,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
             </div>
             <div id="workspace-content" aria-busy={loading}>
               {loading ? (
-                <SearchProgress />
+                <SearchProgress mode={submittedFilters.mode} />
               ) : requestError ? (
                 <SearchFailure error={requestError} onRetry={() => setSubmittedFilters({ ...submittedFilters })} />
               ) : !result ? (
@@ -166,7 +166,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
               ) : tab === "answer" ? (
                 <div className="space-y-5">
                   <VerificationNotice flags={result.unverifiedFlags} degraded={result.degraded} errorCode={result.errorCode} />
-                  <AnswerPanel answer={result.answer} citations={citations} papers={papers} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
+                  <AnswerPanel answer={result.answer} citations={citations} papers={papers} onOpenPaper={openPaperById} onOpenCitation={openCitation} mode={submittedFilters.mode} />
                 </div>
               ) : tab === "papers" ? (
                 <section className="mx-auto max-w-[1000px]">
@@ -174,7 +174,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
                   <p className="mt-2 text-sm text-muted">Найдено статей: {papers.length}</p>
                   <div className="mt-5 space-y-3">
                     {papers.map((paper) => <PaperCard key={paper.id} paper={paper} selected={selected?.id === paper.id} onOpen={openPaper} />)}
-                    {papers.length === 0 && <EmptyPapers />}
+                    {papers.length === 0 && <EmptyPapers mode={submittedFilters.mode} />}
                   </div>
                 </section>
               ) : (

@@ -211,7 +211,7 @@ export async function queryBackend(
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       question: filters.query,
-      mode: "test",
+      mode: filters.mode ?? "test",
       period: { from: filters.from, to: filters.to },
       categories: filters.categories,
     }),

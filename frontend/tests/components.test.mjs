@@ -27,6 +27,32 @@ test("на главной сказано о границах корпуса и �
   assert.match(page, /занимает до минуты/);
 });
 
+test("выбор источника есть в форме, по умолчанию выбран корпус", () => {
+  const page = ui.html("SearchForm", { filters: ui.filters, onChange: noop, onSubmit: noop });
+  assert.match(page, /Где искать/);
+  assert.match(page, /Наш корпус/);
+  assert.match(page, /arXiv · интернет/);
+  const inputs = page.match(/<input[^>]*type="radio"[^>]*>/g);
+  assert.equal(inputs.length, 2);
+  assert.match(inputs.find((s) => s.includes('value="test"')), /checked/);
+  assert.doesNotMatch(inputs.find((s) => s.includes('value="production"')), /checked/);
+});
+
+test("режим arXiv показывает свои ограничения и ожидание", () => {
+  const page = ui.html("HomePage", { filters: { ...ui.filters, mode: "production" }, onChange: noop });
+  assert.match(page, /Поиск через интернет по arXiv/);
+  assert.match(page, /Читаем до 5/);
+  assert.doesNotMatch(page, /в демо-корпусе из репозитория 33/);
+  assert.match(ui.html("SearchProgress", { mode: "production" }), /зависит от доступности arXiv/);
+  assert.match(ui.html("EmptyPapers", { mode: "production" }), /Поиск через интернет по arXiv/);
+});
+
+test("при частичном тексте пользователю объяснён переход к аннотации", () => {
+  const page = ui.html("VerificationNotice", { flags: ["p: взята аннотация"], degraded: true, errorCode: "SOURCE_PARTIAL" });
+  assert.match(page, /только аннотацией/);
+  assert.match(page, /взята аннотация/);
+});
+
 test("во время поиска видно ожидание, а долгий запрос отмечен", () => {
   assert.match(ui.html("SearchProgress", {}), /Ищем ответ.*до минуты.*Прошло 0 с/s);
   assert.match(ui.html("SearchProgress", { initialSeconds: 61 }), /Дольше обычного/);
@@ -59,6 +85,14 @@ test("неподтверждённое утверждение и ссылка н
   const page = ui.html("AnswerPanel", { answer: answer(["c99"], { unverified: true }), citations: [], papers: [], onOpenPaper: noop });
   assert.match(page, /Не подтверждено цитатой/);
   assert.doesNotMatch(page, /Открыть источник/);
+});
+
+test("подпись над ответом совпадает с выбранным источником", () => {
+  const props = { answer: answer([]), citations: [], papers: [], onOpenPaper: noop };
+  assert.match(ui.html("AnswerPanel", props), /Ответ по корпусу/);
+  const arxiv = ui.html("AnswerPanel", { ...props, mode: "production" });
+  assert.match(arxiv, /Ответ по arXiv/);
+  assert.doesNotMatch(arxiv, /Ответ по корпусу/);
 });
 
 test("замечания свёрнуты, без замечаний блока нет", () => {

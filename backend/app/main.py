@@ -6,6 +6,8 @@ import logging
 import threading
 import time
 
+import requests
+
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
@@ -133,6 +135,17 @@ async def llm_timeout_handler(_: Request, error: APITimeoutError) -> JSONRespons
         "LLM_TIMEOUT",
         "Время ожидания LLM истекло.",
         details=str(error),
+        retryable=True,
+    )
+
+
+@app.exception_handler(requests.RequestException)
+async def source_error_handler(_: Request, error: requests.RequestException) -> JSONResponse:
+    logger.warning("Scientific source request failed: %s", type(error).__name__)
+    return _error_response(
+        503,
+        "SOURCE_UNAVAILABLE",
+        "arXiv временно недоступен. Повторите поиск позже или выберите наш корпус.",
         retryable=True,
     )
 

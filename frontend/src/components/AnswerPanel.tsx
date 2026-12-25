@@ -1,5 +1,5 @@
 import { ExternalLink, ShieldAlert } from "lucide-react";
-import type { Citation, DemoAnswer, Paper } from "../types";
+import type { Citation, DemoAnswer, Paper, SearchMode } from "../types";
 import { formatAuthors } from "../lib/format";
 
 interface AnswerPanelProps {
@@ -8,6 +8,8 @@ interface AnswerPanelProps {
   papers: Paper[];
   onOpenPaper: (paperId: string) => void;
   onOpenCitation?: (citation: Citation) => void;
+  /** Где искали: подпись над ответом должна совпадать с выбранным источником. */
+  mode?: SearchMode;
 }
 
 export function AnswerPanel({
@@ -16,6 +18,7 @@ export function AnswerPanel({
   papers,
   onOpenPaper,
   onOpenCitation,
+  mode = "test",
 }: AnswerPanelProps) {
   const byId = Object.fromEntries(citations.map((item) => [item.id, item]));
   const papersById = Object.fromEntries(papers.map((item) => [item.id, item]));
@@ -29,7 +32,7 @@ export function AnswerPanel({
     <div className="mx-auto max-w-[1000px] space-y-7">
       <section className="rounded-2xl border border-line bg-card p-5 shadow-sm sm:p-7 xl:p-9">
         <p className="text-xs font-medium tracking-wide text-muted uppercase">
-          Ответ по корпусу
+          {mode === "production" ? "Ответ по arXiv" : "Ответ по корпусу"}
         </p>
         <h2 className="mt-3 text-2xl font-semibold leading-snug text-ink xl:text-[28px]">
           {answer.question}
