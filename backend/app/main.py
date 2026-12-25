@@ -22,7 +22,9 @@ from .graph.builder import build_graph
 from .graph.state import mark_degraded, progress_callback
 from .schemas import ErrorResponse, QueryRequest, QueryResponse
 from .utils.llm import llm_is_configured
+from .utils.request_log import QueryLog, setup_logging
 
+setup_logging()
 logger = logging.getLogger(__name__)
 OUTER_DEADLINE_GRACE_SECONDS = 15.0
 # заметно меньше 180 секунд тишины, после которых сайт прерывает запрос
@@ -103,6 +105,7 @@ def _initial_query_state(request: QueryRequest) -> dict:
         "degraded": False,
         "error_code": None,
         "deadline_monotonic": time.monotonic() + settings.query_deadline_seconds,
+        "timings": {},
     }
 
 
@@ -199,15 +202,21 @@ async def internal_error_handler(_: Request, error: Exception) -> JSONResponse:
 
 @app.post("/query", response_model=QueryResponse)
 async def query(request: QueryRequest) -> QueryResponse:
+    query_log = QueryLog(request.mode)
     initial_state = _initial_query_state(request)
     latest_state = {"value": copy.deepcopy(initial_state)}
     state_lock = threading.Lock()
 
     def invoke_graph_stream() -> dict:
         result = initial_state
-        for result in graph.stream(initial_state, stream_mode="values"):
-            with state_lock:
-                latest_state["value"] = copy.deepcopy(result)
+        try:
+            for result in graph.stream(initial_state, stream_mode="values"):
+                with state_lock:
+                    latest_state["value"] = copy.deepcopy(result)
+        except Exception as error:
+            query_log.finish({**result, "timings": initial_state["timings"]}, error)
+            raise
+        query_log.finish(result)
         return result
 
     task = asyncio.create_task(run_in_threadpool(invoke_graph_stream))
@@ -232,6 +241,7 @@ async def query(request: QueryRequest) -> QueryResponse:
             "Граф не завершился до внешнего дедлайна; возвращён последний доступный результат.",
         )
         result["error_code"] = "QUERY_TIMEOUT"
+        query_log.finish(result)
         return _query_response(result, request.mode)
     result = task.result()
     return _query_response(result, request.mode)
@@ -253,6 +263,7 @@ def _stream_error(error: BaseException) -> dict:
 
 @app.post("/query/stream")
 async def query_stream(request: QueryRequest) -> StreamingResponse:
+    query_log = QueryLog(request.mode)
     initial_state = _initial_query_state(request)
     latest_state = {"value": copy.deepcopy(initial_state)}
     state_lock = threading.Lock()
@@ -281,9 +292,11 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
             for state in graph.stream(initial_state, stream_mode="values"):
                 result = state
                 publish_state(state)
+            query_log.finish(result)
             publish("finished", None)
             return result
         except Exception as error:
+            query_log.finish({**result, "timings": initial_state["timings"]}, error)
             publish("failed", error)
         finally:
             progress_callback.reset(callback_token)
@@ -326,6 +339,7 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                     "Граф не завершился до внешнего дедлайна; возвращён последний доступный результат.",
                 )
                 result["error_code"] = "QUERY_TIMEOUT"
+                query_log.finish(result)
                 yield _sse_event(
                     "state",
                     {
@@ -358,9 +372,12 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                 return
             else:
                 error = value
+                # в тексте сетевой ошибки arXiv есть адрес со словами вопроса, поэтому пишем только тип
+                network = isinstance(error, requests.RequestException)
                 logger.error(
-                    "Query stream graph failed",
-                    exc_info=(type(error), error, error.__traceback__),
+                    "Query stream graph failed: %s",
+                    type(error).__name__,
+                    exc_info=None if network else (type(error), error, error.__traceback__),
                 )
                 yield _sse_event("error", {"error": _stream_error(error)})
                 return

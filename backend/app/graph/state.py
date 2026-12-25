@@ -24,6 +24,7 @@ class GraphState(TypedDict):
     degraded: bool
     error_code: str | None
     deadline_monotonic: float | None
+    timings: dict[str, float]
 
 
 progress_callback: ContextVar[Callable[[GraphState], None] | None] = ContextVar(

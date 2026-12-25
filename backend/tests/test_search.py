@@ -371,12 +371,12 @@ class BM25SearchTests(unittest.TestCase):
         def slow_graph(state, stream_mode):
             self.assertEqual(stream_mode, "values")
             yield {**state, "retrieved_papers": papers, "progress": "Ищем статьи"}
-            time.sleep(0.05)
+            time.sleep(0.6)
 
         with (
             patch(
                 "app.main.settings",
-                SimpleNamespace(query_deadline_seconds=0.005),
+                SimpleNamespace(query_deadline_seconds=0.2),
             ),
             patch("app.main.OUTER_DEADLINE_GRACE_SECONDS", 0.0),
             patch("app.main.graph.stream", side_effect=slow_graph),
@@ -404,12 +404,12 @@ class BM25SearchTests(unittest.TestCase):
                 "retrieved_chunks": [{"arxiv_id": "2501.00001", "text": "Evidence"}],
                 "citations": citations,
             }
-            time.sleep(0.05)
+            time.sleep(0.6)
 
         with (
             patch(
                 "app.main.settings",
-                SimpleNamespace(query_deadline_seconds=0.005),
+                SimpleNamespace(query_deadline_seconds=0.2),
             ),
             patch("app.main.OUTER_DEADLINE_GRACE_SECONDS", 0.0),
             patch("app.main.graph.stream", side_effect=slow_graph),
