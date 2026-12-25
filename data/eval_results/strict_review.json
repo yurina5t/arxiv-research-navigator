@@ -1,0 +1,144 @@
+{
+ "app1": {
+  "questions": 90,
+  "correct_before": 58,
+  "correct_strict": 58,
+  "changed": {}
+ },
+ "app_k20": {
+  "questions": 90,
+  "correct_before": 73,
+  "correct_strict": 73,
+  "changed": {}
+ },
+ "cap12_1": {
+  "questions": 79,
+  "correct_before": 58,
+  "correct_strict": 55,
+  "changed": {
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct",
+   "2601.19060-q3": "вопрос о результатах, а чисел нет",
+   "2604.07960-q2": "подмешан метод другой статьи (SFT со SCoT)"
+  }
+ },
+ "cap12_2": {
+  "questions": 79,
+  "correct_before": 59,
+  "correct_strict": 56,
+  "changed": {
+   "2604.07960-q2": "подмешан метод другой статьи (SFT со SCoT)",
+   "2601.19060-q3": "вопрос о результатах, а чисел нет",
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct"
+  }
+ },
+ "cap4_1": {
+  "questions": 79,
+  "correct_before": 43,
+  "correct_strict": 41,
+  "changed": {
+   "2511.09980-q1": "не сказано про первую и вторую разности энтропии",
+   "2511.07378-q1": "не названа задача LEGO"
+  }
+ },
+ "cap4_2": {
+  "questions": 79,
+  "correct_before": 42,
+  "correct_strict": 40,
+  "changed": {
+   "2511.09980-q1": "не сказано про первую и вторую разности энтропии",
+   "2511.07378-q1": "не названа задача LEGO"
+  }
+ },
+ "cap8_1": {
+  "questions": 79,
+  "correct_before": 50,
+  "correct_strict": 48,
+  "changed": {
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct",
+   "2511.09980-q1": "не сказано про первую и вторую разности энтропии"
+  }
+ },
+ "cap8_2": {
+  "questions": 79,
+  "correct_before": 48,
+  "correct_strict": 47,
+  "changed": {
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct"
+  }
+ },
+ "final1": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "final2": {
+  "questions": 90,
+  "correct_before": 70,
+  "correct_strict": 69,
+  "changed": {
+   "2601.19060-q3": "вопрос о результатах, а чисел нет"
+  }
+ },
+ "g1": {
+  "questions": 90,
+  "correct_before": 70,
+  "correct_strict": 70,
+  "changed": {}
+ },
+ "g2": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "gds1": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "gds2": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "ggem1": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "ggem2": {
+  "questions": 90,
+  "correct_before": 68,
+  "correct_strict": 68,
+  "changed": {}
+ },
+ "gnet": {
+  "questions": 90,
+  "correct_before": 63,
+  "correct_strict": 62,
+  "changed": {
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct"
+  }
+ },
+ "net1": {
+  "questions": 90,
+  "correct_before": 45,
+  "correct_strict": 44,
+  "changed": {
+   "2511.09980-q1": "не сказано про первую и вторую разности энтропии"
+  }
+ },
+ "net2": {
+  "questions": 90,
+  "correct_before": 64,
+  "correct_strict": 62,
+  "changed": {
+   "2608.25531-q1": "модель названа не полностью: Qwen3-4B вместо Qwen3-4B-Instruct",
+   "2601.19060-q3": "вопрос о результатах, а чисел нет"
+  }
+ }
+}
