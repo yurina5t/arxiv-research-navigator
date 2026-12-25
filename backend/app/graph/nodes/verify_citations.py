@@ -29,6 +29,10 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
+# дефис перед числом — минус, если он не продолжает число, слово или формулу: «5-10%», «top-5», «$5$-10»
+_ENDS_WITH_MINUS = re.compile(r"(?:^|[^\w.%)\]}$-]|(?<![\w.%)\]}])\$)-$")
+
+
 def _contains(value: Any, source: str) -> bool:
     normalized_value = normalize(str(value))
     if not normalized_value:
@@ -36,7 +40,21 @@ def _contains(value: Any, source: str) -> bool:
     # часть более длинного числа — другое число: «на 10» не подтверждается текстом «на 100»
     before = r"(?<!\d)(?<!\d[.,])" if normalized_value[0].isdigit() else ""
     after = r"(?!\d|[.,]\d)" if normalized_value[-1].isdigit() else ""
-    return bool(re.search(before + re.escape(normalized_value) + after, normalize(source)))
+    source = normalize(source)
+    signed = re.match(r"(-?)[\d.]*\d", normalized_value)
+    for match in re.finditer(before + re.escape(normalized_value) + after, source):
+        if not signed:
+            return True
+        # «10%» не подтверждается текстом «-10%», а «-10%» — диапазоном «5-10%»
+        sign_end = match.start() + len(signed[1])
+        if bool(_ENDS_WITH_MINUS.search(source[max(0, sign_end - 3) : sign_end])) == bool(signed[1]):
+            return True
+    return False
+
+
+def _is_blank(value: Any) -> bool:
+    """N/A в таблице значит «модель не нашла»: сверять с источником нечего."""
+    return str(value).strip().rstrip(".").casefold() in {"", "n/a", "n.a", "na"}
 
 
 def _tokens(text: str) -> list[str]:
@@ -135,7 +153,7 @@ def run(state: GraphState) -> GraphState:
         field_indices: dict[str, list[int]] = {}
         field_levels: dict[str, str] = {}
         for field, values in field_values.items():
-            present = [str(value) for value in values if str(value).strip()]
+            present = [str(value) for value in values if not _is_blank(value)]
             if not present:
                 
                 field_checks[field] = True
@@ -191,6 +209,8 @@ def run(state: GraphState) -> GraphState:
                 f"Строка таблицы для {row.get('arxiv_id', 'статьи')} содержит неподтверждённые поля: "
                 f"{', '.join(row['unverified_fields']) or 'citation_indices'}"
             )
+        if row.get("status", "ok") != "ok":
+            row["verified"] = None  # проверять было нечего
 
     for citation in state.get("citations", []):
         index = citation.get("index")

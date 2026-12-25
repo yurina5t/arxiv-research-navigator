@@ -70,6 +70,40 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(verified("We fine-tune the Qwen2 model with LoRA on medical dialogues", source))
         self.assertTrue(verified("We fine-tune the Qwen3 model with LoRA on medical dialogues", source))
 
+    def test_replaced_dataset_name_is_rejected(self):
+        source = "The proposed method reduces average query latency by 10% on the NQ and SQuAD benchmarks."
+        text = "The proposed method reduces average query latency by 10% on {} benchmark"
+        for name in ("HotpotQA", "MIRACL", "TriviaQA"):
+            self.assertFalse(verified(text.format(name), source), name)
+        for name in ("NQ", "SQuAD", "squad"):
+            self.assertTrue(verified(text.format(name), source), name)
+
+    def test_number_sign_is_part_of_the_number(self):
+        source = "The proposed method changes query latency by 10% on the SQuAD benchmark."
+        negative = source.replace("10%", "\u221210%")
+        text = "The proposed method changes latency by {} on SQuAD"
+        for minus in ("-10%", "\u221210%", "minus 10%"):
+            self.assertFalse(verified(text.format(minus), source), minus)
+            self.assertTrue(verified(text.format(minus), negative), minus)
+        self.assertFalse(verified(text.format("10%"), negative))
+        self.assertFalse(verified("10% on the SQuAD benchmark", negative))
+        self.assertTrue(verified(text.format("+10%"), source))
+
+    def test_sign_of_a_bare_number(self):
+        for source in ("latency $-10%$ now", "change [-10%]", "a |-10%| b", "x,-10%", "-10%", "(-10%)", "is -10%"):
+            self.assertFalse(verified("10%", source), source)
+            self.assertTrue(verified("-10%", source), source)
+        for source in ("by 5-10% overall", "by 5--10%", "by 5%-10%", "by $5$-10%", "top-10%"):
+            self.assertTrue(verified("10%", source), source)
+            self.assertFalse(verified("-10%", source), source)
+        self.assertTrue(verified("10%", "from -10% to 10%"))
+
+    def test_range_and_hyphen_are_not_a_minus(self):
+        source = "The method improves recall by 10-20% with a top-5 retriever and Llama-3.1 on NQ."
+        for text in ("improves recall by 10\u201320% with top-5 retriever and Llama-3.1 on NQ",
+                     "improves recall by 10% - 20% with top-5 retriever and Llama-3.1 on NQ"):
+            self.assertTrue(verified(text, source), text)
+
     def test_number_formats_are_equivalent(self):
         source = "The new corpus contains 1,200 questions and accuracy grows by 33.8%~84.6% overall."
         self.assertTrue(verified("The corpus contains 1200 questions and accuracy grows by 33.8-84.6% overall", source))
@@ -120,6 +154,7 @@ class TranslationTests(unittest.TestCase):
             "SproutRAG снижает задержку на 10,5% на InventedBenchmark",
             "SproutRAG снижает задержку на 10,5%",
             "SproutRAG не снижает задержку на 10,5% на SQuAD",
+            "SproutRAG снижает задержку на -10,5% на SQuAD",
         ):
             display, flags = self.translate(task="Ответы на вопросы", result=result)
             self.assertEqual(display["result"], self.ROW["result"], result)

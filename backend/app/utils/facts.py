@@ -13,9 +13,12 @@ from decimal import Decimal
 
 _NUMBER = r"(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
 # цифры внутри названия (Qwen3, F1) — часть названия, а не отдельное число
-_NUMBERS = re.compile(rf"(?<![\w.]){_NUMBER}(?:\s*%)?")
+_NUMBERS = re.compile(rf"(?<![\w.])(-?)({_NUMBER})(\s*%)?")
+# минус стоит вплотную к числу и не после другого числа или слова: «10-20» и «top-5» — не минус
+_NOT_MINUS = re.compile(r"(?<=[\w.%)])-|(?<=[\d%]\s)-|-(?![\d.])")
 _PERCENT = re.compile(r"\s*(?:\bper\s?cents?\b|\bpercents?\b|\bпроцент\w*)", re.I)
 _RANGE = re.compile(rf"({_NUMBER})\s*[-~–—]\s*({_NUMBER})\s*%")
+_MINUS_WORD = re.compile(r"\b(?:minus|минус)\s+(?=[\d.])", re.I)
 _VERSIONED_NAME = re.compile(r"[a-z]+\d+(?:\.\d+)?")
 _WORDS = {
     word: str(value)
@@ -39,18 +42,22 @@ def _number(text: str) -> Decimal:
 
 
 def numbers(text: str, *, words: bool = False) -> Counter:
-    """Числа с признаком процента: «10,5 percent» и «10.5%» — одно и то же."""
-    text = unicodedata.normalize("NFKC", text).casefold().replace("−", "-")
+    """Числа со знаком и признаком процента: «10,5 percent» и «10.5%» — одно и то же, «-10%» и «10%» — разное."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = re.sub(r"[−–]", "-", text)
+    text = _MINUS_WORD.sub("-", text)
     if words:
         text = re.sub(r"\b(?:%s)\b" % "|".join(_WORDS), lambda m: _WORDS[m[0]], text)
     text = _PERCENT.sub("%", text)
     text = _RANGE.sub(r"\1% - \2%", text)
+    text = _NOT_MINUS.sub("\N{EN DASH}", text)
     found: Counter = Counter()
-    for match in _NUMBERS.findall(text):
+    for minus, number, percent in _NUMBERS.findall(text):
         try:
-            found[(_number(match.rstrip("% ")), match.endswith("%"))] += 1
+            value = _number(number)
+            found[(-value if minus else value, bool(percent))] += 1
         except ArithmeticError:  # 1,2,3 — перечисление, а не число
-            for part in filter(None, match.rstrip("% ").split(",")):
+            for part in filter(None, number.split(",")):
                 found[(_number(part), False)] += 1
     return found
 
@@ -78,7 +85,7 @@ def _shares(context: set[str], other: set[str], share: float) -> bool:
 def _numbers_in_context(value: str, source: str) -> bool:
     """Каждое число значения стоит в предложении источника с теми же словами вокруг."""
     sentences = [(numbers(part, words=True), _stems(part)) for part in _SENTENCE.split(source)]
-    tokens = value.split()
+    tokens = _MINUS_WORD.sub("-", value).split()
     checked: Counter = Counter()
     for position, token in enumerate(tokens):
         unit = " " + tokens[position + 1] if position + 1 < len(tokens) else ""
@@ -109,11 +116,27 @@ def _negations_match(value: str, source: str) -> bool:
     return True
 
 
+# общие сокращения: в статье термин может быть написан полностью
+_GENERAL_TERMS = frozenset({"qa", "rag", "llm", "nlp", "ai", "ir", "ml"})
+
+
+def _names_match(value: str, source: str) -> bool:
+    """Названия и сокращения из пересказа (HotpotQA, NQ) должны быть в источнике."""
+    known = {word.casefold().rstrip("s") for word in _LATIN_WORD.findall(source)}
+    names = {
+        word.casefold().rstrip("s")
+        for word in _LATIN_WORD.findall(value)
+        if _is_name(word) or (len(word) > 1 and word.isupper())
+    }
+    return names - _GENERAL_TERMS <= known
+
+
 def same_facts(value: str, source: str) -> bool:
-    """Пересказ сохраняет числа, версии моделей и отрицания источника. Оба текста на английском."""
+    """Пересказ сохраняет числа, названия, версии моделей и отрицания источника. Оба текста на английском."""
     versions = lambda text: set(_VERSIONED_NAME.findall(re.sub(r"(?<=[a-z])-(?=\d)", "", text.casefold())))
     return (
         not versions(value) - versions(source)
+        and _names_match(value, source)
         and _numbers_in_context(value, source)
         and _negations_match(value, source)
     )
