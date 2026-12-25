@@ -32,9 +32,11 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-2. Для LLM-ответов задайте в `.env` `NEURALDEEP_BASE_URL`, `NEURALDEEP_API_KEY` и `NEURALDEEP_MODEL`. Без этих значений доступны поиск и резервный ответ.
+2. Корпус для проверки уже в репозитории: `.env.example` указывает `ARXIV_DATA_DIR=data/demo`, это демо-корпус из 33 статей с открытой лицензией (подробнее — в разделе «Данные и настройки»).
 
-3. Запустите backend и frontend в отдельных терминалах:
+3. Для LLM-ответов задайте в `.env` `NEURALDEEP_BASE_URL`, `NEURALDEEP_API_KEY` и `NEURALDEEP_MODEL`. Без этих значений доступны поиск и резервный ответ.
+
+4. Запустите backend и frontend в отдельных терминалах:
 
 ```powershell
 uvicorn backend.app.main:app --reload
@@ -50,7 +52,24 @@ npm run dev
 
 ## Данные и настройки
 
-Для поиска в режиме `test` нужны `data/processed/papers.parquet` и `data/processed/chunks.jsonl`. FAISS-файлы `chunks.faiss` и `chunks.faiss.json` необязательны: при их отсутствии или несовпадении включается BM25. Построить dense-индекс можно так:
+**Демо-корпус** (`data/demo/`) лежит в репозитории: 33 статьи под лицензией CC BY 4.0 или CC0 и 2 948 фрагментов их текста с готовым индексом FAISS. 17 из них входят в валидационный набор, остальные подобраны под примеры вопросов на главной странице. Список статей, авторы и лицензии — в [data/demo/LICENSES.md](data/demo/LICENSES.md). Пересобрать демо-корпус из полного: `python scripts/build_demo_corpus.py`, затем с `ARXIV_DATA_DIR=data/demo` в `.env` — `python scripts/build_chunk_index.py`.
+
+**Полный корпус** (439 статей с полными текстами) в репозиторий не кладём: у части статей лицензия arXiv не разрешает распространять текст. Его можно собрать самому, по порядку:
+
+1. Оставьте в `.env` пустой `ARXIV_DATA_DIR=` (тогда используется `data/`). Это нужно сделать до построения индекса: иначе `build_chunk_index.py` пересоберёт индекс демо-корпуса.
+2. Скачайте тексты статей из `data/processed/papers.parquet` и разбейте их на фрагменты (скрипт всегда пишет в `data/processed/`):
+
+```powershell
+python scripts/collect.py fulltext
+```
+
+3. Постройте индекс под полученные фрагменты:
+
+```powershell
+python scripts/build_chunk_index.py
+```
+
+Для поиска в режиме `test` нужны `papers.parquet` и `chunks.jsonl` в `<ARXIV_DATA_DIR>/processed/`. FAISS-файлы `chunks.faiss` и `chunks.faiss.json` необязательны: при их отсутствии или несовпадении включается BM25. Построить dense-индекс можно так:
 
 ```powershell
 python scripts/build_chunk_index.py
@@ -60,7 +79,7 @@ python scripts/build_chunk_index.py
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `ARXIV_DATA_DIR` | `data/` | Каталог корпуса |
+| `ARXIV_DATA_DIR` | `data/` (в `.env.example` — `data/demo`) | Каталог корпуса |
 | `EMBED_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Модель эмбеддингов FAISS |
 | `RAG_TOP_K` | `20` | Число фрагментов для ответа (1–30) |
 | `LLM_TIMEOUT_SECONDS` | `60` | Таймаут вызова LLM |
