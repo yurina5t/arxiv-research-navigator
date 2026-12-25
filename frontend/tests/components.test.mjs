@@ -49,8 +49,8 @@ test("режим arXiv показывает свои ограничения и �
 
 test("при частичном тексте пользователю объяснён переход к аннотации", () => {
   const page = ui.html("VerificationNotice", { flags: ["p: взята аннотация"], degraded: true, errorCode: "SOURCE_PARTIAL" });
-  assert.match(page, /только аннотацией/);
-  assert.match(page, /взята аннотация/);
+  assert.match(page, /может не быть в выдаче или вместо полного текста взята аннотация/);
+  assert.match(page, /p: взята аннотация/);
 });
 
 test("во время поиска видно ожидание, а долгий запрос отмечен", () => {
@@ -87,6 +87,48 @@ test("неподтверждённое утверждение и ссылка н
   assert.doesNotMatch(page, /Открыть источник/);
 });
 
+test("показан связный ответ, номера в тексте ведут к источникам", () => {
+  const text = "Первый **важный** абзац [1, 3].\n\n1. Пункт [2]\n   - Вложенный\n\n2. Токен [CLS] и год [2023] <b>не тег</b>";
+  const page = ui.html("AnswerPanel", {
+    answer: { question: "Вопрос", text, review: "Итог обзора", summary: [{ text: "Утверждение", citationIds: ["c1"] }] },
+    citations: [1, 2, 3, 4].map(citation), papers: [], onOpenPaper: noop,
+  });
+  for (const number of [1, 2, 3]) assert.match(page, new RegExp(`aria-label="Открыть источник ${number}"`));
+  assert.match(page, /<strong>важный<\/strong>/);
+  assert.match(page, /\[CLS\] и год \[2023\] &lt;b&gt;/);
+  assert.match(page, /quote-3/);
+  assert.doesNotMatch(page, /quote-4|\[1, 3\]/);
+  assert(page.indexOf("Первый") < page.indexOf("Итог обзора") && page.indexOf("Итог обзора") < page.indexOf("подтверждено 1 из 1"));
+  assert.doesNotMatch(page, /<details[^>]*open/);
+});
+
+test("утверждения раскрыты, если есть неподтверждённые, и не считаются проверенными заранее", () => {
+  const html = (block) => ui.html("AnswerPanel", {
+    answer: { question: "Вопрос", text: "Ответ [1]", summary: [{ text: "Факт", citationIds: ["c1"], ...block }] },
+    citations: [citation(1)], papers: [], onOpenPaper: noop,
+  });
+  assert.match(html({ unverified: true }), /<details[^>]*open[^]*подтверждено 0 из 1/);
+  assert.match(html({ pending: true }), /проверка не завершена/);
+  assert.doesNotMatch(html({ pending: true }), /Не подтверждено цитатой/);
+});
+
+test("неподтверждённое видно уже в тексте ответа", () => {
+  const html = (summary) => ui.html("AnswerPanel", {
+    answer: { question: "Вопрос", text: "Верно [1]. Спорно [2]. Общий источник [3].", summary },
+    citations: [1, 2, 3].map(citation), papers: [], onOpenPaper: noop,
+  });
+  const claim = (ids, unverified) => ({ text: "Факт", citationIds: ids, unverified });
+  const page = html([claim(["c1", "c3"], false), claim(["c2", "c3"], true)]);
+  const text = page.slice(0, page.indexOf("<details"));
+  assert(text.replaceAll("<!-- -->", "").indexOf("Не подтверждено цитатой: 1 из 2") >= 0);
+  assert(text.indexOf("Не подтверждено") < text.indexOf("Верно"));
+  assert.match(text, /Открыть источник 2, утверждение не подтверждено/);
+  assert.doesNotMatch(text, /Открыть источник [13], утверждение/); // источник 3 подтвердил другое утверждение
+  assert.match(text, /Янтарный номер/);
+  assert.doesNotMatch(html([claim(["c1", "c2", "c3"], false), claim(["c2"], true)]), /Янтарный номер/); // янтарных номеров нет
+  assert.doesNotMatch(html([claim(["c1"], false)]), /[Нн]е подтверждено/);
+});
+
 test("статус из потока не вытесняет счётчик и пояснение", () => {
   const page = ui.html("SearchProgress", { initialSeconds: 7, progress: "Извлекаем таблицу (статья 2 из 5)", skeleton: false });
   assert.match(page, /Извлекаем таблицу/);
@@ -120,7 +162,15 @@ test("таблица показывает значения и переживае
   const cell = (value) => ({ value, unverified: false });
   const cells = { task: cell("QA"), method: cell("M"), datasets: cell("MIRACL"), metrics: cell("F1"), result: cell("0,9") };
   assert.match(ui.html("ComparisonTable", { rows: [{ paperId: "p1", cells }], papers: [], onOpenPaper: noop }), /MIRACL/);
-  assert.equal(typeof ui.html("ComparisonTable", { rows: [], papers: [], onOpenPaper: noop }), "string");
+  const table = (rows, papers = []) => ui.html("ComparisonTable", { rows, papers, onOpenPaper: noop });
+  assert.match(table([]), /статьи не найдены/);
+  const paper = { id: "p1", arxivId: "p1", title: "Статья без данных" };
+  assert.match(table([], [paper]), /составить не удалось/);
+  const failed = table([{ paperId: "p1", problem: "Не удалось извлечь данные", cells }], [paper]);
+  assert.match(failed, /Статья без данных[^]*Не удалось извлечь данные/);
+  assert.doesNotMatch(failed, /MIRACL/);
+  const blank = table([{ paperId: "p1", cells: { ...cells, metrics: { value: "N/A", empty: true } } }]);
+  assert.match(blank, /<td[^>]*text-muted[^>]*>N\/A/);
 });
 
 test("нельзя искать пустой вопрос или запускать поиск дважды", () => {

@@ -1,6 +1,7 @@
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import type { Citation, DemoAnswer, Paper, SearchMode } from "../types";
 import { formatAuthors } from "../lib/format";
+import { AnswerText, CitationLink, textCitationIds } from "./AnswerText";
 
 interface AnswerPanelProps {
   answer: DemoAnswer;
@@ -20,13 +21,22 @@ export function AnswerPanel({
   onOpenCitation,
   mode = "test",
 }: AnswerPanelProps) {
-  const byId = Object.fromEntries(citations.map((item) => [item.id, item]));
+  const text = answer.text?.trim() ?? "";
+  const textIds = textCitationIds(`${text} ${answer.review ?? ""}`);
   const papersById = Object.fromEntries(papers.map((item) => [item.id, item]));
   // среди источников есть и фрагменты, отобранные только для таблицы: под ответом показываем те, на которые он ссылается
-  const cited = new Set(answer.summary.flatMap((block) => block.citationIds));
+  const cited = new Set([...textIds, ...answer.summary.flatMap((block) => block.citationIds)]);
   const sources = citations.map((citation, index) => ({ citation, number: index + 1 }));
   const shown = sources.filter(({ citation }) => cited.has(citation.id));
   const visible = shown.length > 0 ? shown : sources.slice(0, 5);
+
+  const confirmed = answer.summary.filter((block) => !block.unverified && !block.pending).length;
+  const unconfirmed = answer.summary.filter((block) => block.unverified);
+  const confirmedIds = new Set(answer.summary.filter((block) => !block.unverified).flatMap((block) => block.citationIds));
+  const unverifiedIds = new Set(unconfirmed.flatMap((block) => block.citationIds).filter((id) => !confirmedIds.has(id)));
+  const pending = answer.summary.some((block) => block.pending);
+  // раскрываем сразу, если есть что проверить глазами или в тексте ответа нет номеров источников
+  const openClaims = !text || textIds.length === 0 || unconfirmed.length > 0;
 
   return (
     <div className="mx-auto max-w-[1000px] space-y-7">
@@ -37,47 +47,53 @@ export function AnswerPanel({
         <h2 className="mt-3 text-2xl font-semibold leading-snug text-ink xl:text-[28px]">
           {answer.question}
         </h2>
-        <div className="mt-6 max-w-[80ch] space-y-5 text-base leading-7 text-ink/90">
-          {answer.summary.map((block, index) => (
-            <p
-              key={index}
-              className={
-                block.unverified
-                  ? "rounded-xl bg-warn-bg/70 px-3 py-2 text-[15px]"
-                  : undefined
-              }
-            >
-              {block.unverified && (
-                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-warn">
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  Не подтверждено цитатой
-                </span>
-              )}
-              {block.text}{" "}
-              {block.citationIds.map((id) => {
-                const citation = byId[id];
-                if (!citation) return null;
-                const number = citations.findIndex((item) => item.id === id) + 1;
-                return (
-                  <a
-                    key={id}
-                    href={`#cite-${id}`}
-                    aria-label={`Открыть источник ${number}`}
-                    onClick={(event) => {
-                      if (onOpenCitation) {
-                        event.preventDefault();
-                        onOpenCitation(citation);
-                      }
-                    }}
-                    className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-forest/10 px-1 align-super text-[11px] font-medium text-forest-2 no-underline"
-                  >
-                    {number}
-                  </a>
-                );
-              })}
-            </p>
-          ))}
-        </div>
+        {text && unconfirmed.length > 0 && (
+          <p className="mt-5 flex max-w-[80ch] items-start gap-2 rounded-xl bg-warn-bg/70 px-3 py-2 text-sm leading-6 text-warn">
+            <ShieldAlert className="mt-1 h-4 w-4 shrink-0" />
+            <span>
+              Не подтверждено цитатой: {unconfirmed.length} из {answer.summary.length} утверждений.{" "}
+              <a href="#claims" className="underline">Они выделены в списке под ответом</a>
+              {textCitationIds(text).some((id) => unverifiedIds.has(id)) && ". Янтарный номер в тексте — источник, который утверждение не подтвердил"}.
+            </span>
+          </p>
+        )}
+        {text && (
+          <div className="mt-6 max-w-[80ch] space-y-4 text-base leading-7 text-ink/90">
+            <AnswerText text={text} citations={citations} onOpenCitation={onOpenCitation} unverifiedIds={unverifiedIds} />
+          </div>
+        )}
+        {answer.review?.trim() && (
+          <details className="mt-6 max-w-[80ch] border-t border-line pt-5" open={!text}>
+            <summary className="cursor-pointer text-sm font-semibold text-ink">Обзор по найденным статьям</summary>
+            <div className="mt-4 space-y-3 text-[15px] leading-7 text-ink/90">
+              <AnswerText text={answer.review} citations={citations} onOpenCitation={onOpenCitation} unverifiedIds={unverifiedIds} />
+            </div>
+          </details>
+        )}
+        {answer.summary.length > 0 && (
+          <details id="claims" className="mt-6 max-w-[80ch] scroll-mt-48 border-t border-line pt-5" open={openClaims}>
+            <summary className="cursor-pointer text-sm font-semibold text-ink">
+              {pending ? `Утверждения и цитаты: ${answer.summary.length}, проверка не завершена` : `Утверждения с цитатами: подтверждено ${confirmed} из ${answer.summary.length}`}
+            </summary>
+            <ul className="mt-4 space-y-3 text-[15px] leading-7 text-ink/90">
+              {answer.summary.map((block, index) => (
+                <li key={index} className={block.unverified ? "rounded-xl bg-warn-bg/70 px-3 py-2" : undefined}>
+                  {block.unverified && (
+                    <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-warn">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Не подтверждено цитатой
+                    </span>
+                  )}
+                  {block.text}{" "}
+                  {block.citationIds.map((id) => {
+                    const source = sources.find(({ citation }) => citation.id === id);
+                    return source && <CitationLink key={id} {...source} onOpen={onOpenCitation} />;
+                  })}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
 
       <section>

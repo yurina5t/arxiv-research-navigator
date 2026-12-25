@@ -60,7 +60,7 @@ test("поток: промежуточные состояния доходят �
   assert.deepEqual(progress, ["Ищем статьи"]);
   assert.equal(updates.length, 2);
   assert.equal(updates[0].papers.length, 1);
-  assert.equal(result.answer.summary[0].text, "Готово");
+  assert.equal(result.answer.text, "Готово");
 });
 
 test("поток: ошибка arXiv внутри потока — понятное сообщение", async () => {
@@ -81,7 +81,7 @@ test("поток: keep-alive продлевает ожидание долгог�
     },
   }));
   // всего около 240 мс, но без событий поток молчит не больше 40
-  assert.equal((await ask(undefined, 150)).answer.summary[0].text, "Готово");
+  assert.equal((await ask(undefined, 150)).answer.text, "Готово");
 });
 
 test("поток оборвался без итога — понятная ошибка", async () => {
@@ -106,6 +106,7 @@ test("связывает утверждения, источники и ячей�
     claims: [
       { claim_text: "Подтверждено", citation_indices: [1], verified: true },
       { claim_text: "Без цитаты", citation_indices: [2], verified: false },
+      { claim_text: "Ещё не проверено", citation_indices: [1], verified: null },
     ],
     papers: [{ arxiv_id: "2601.1", title: "Paper", categories: ["cs.CL", "math.CO"], license: "cc" }],
     citations: [{ index: 1, arxiv_id: "2601.1", text: "quote" }, { index: 21, arxiv_id: "2601.1", text: "table" }],
@@ -116,20 +117,37 @@ test("связывает утверждения, источники и ячей�
     unverified_flags: ["флаг"],
   });
   const result = await ask();
-  assert.deepEqual(result.answer.summary.map((b) => [b.text, b.citationIds, b.unverified]), [
-    ["Подтверждено", ["c1"], false], ["Без цитаты", ["c2"], true], ["Краткий обзор: Обзор", [], false],
+  assert.deepEqual([result.answer.text, result.answer.review], ["Полный ответ", "Обзор"]);
+  assert.deepEqual(result.answer.summary.map((b) => [b.text, b.citationIds, b.unverified, b.pending]), [
+    ["Подтверждено", ["c1"], false, false], ["Без цитаты", ["c2"], true, false], ["Ещё не проверено", ["c1"], false, true],
   ]);
   assert.deepEqual(result.papers[0].categories, ["cs.CL"]);
   assert.deepEqual(result.compareRows[0].cells.datasets, { value: "MIRACL, NQ", citationId: "c21", unverified: false });
-  assert.equal(result.compareRows[0].cells.metrics.value, "Не извлечено");
-  assert.equal(result.compareRows[0].cells.metrics.unverified, true);
+  assert.deepEqual(result.compareRows[0].cells.metrics, { value: "Не извлечено", empty: true, unverified: false });
   assert.deepEqual(result.unverifiedFlags, ["флаг"]);
+});
+
+test("таблица различает пустое, неподтверждённое и неудачное", async () => {
+  reply({ answer: "x", papers: [{ arxiv_id: "1" }, { arxiv_id: "2" }], table: [
+    { arxiv_id: "1", status: "ok", task: "N/A", method: "NAS", datasets: ["N/A"], metrics: ["F1"], result: "",
+      field_verification: { task: false, method: false, datasets: false, metrics: true, result: true },
+      display: { task: "Н/Д", method: "NAS", datasets: ["N/A"], metrics: ["F1"], result: "" } },
+    { arxiv_id: "2", status: "failed", task: "", method: "", datasets: [], metrics: [], result: "" },
+  ] });
+  const [first, second] = (await ask()).compareRows;
+  assert.deepEqual(Object.values(first.cells).map((c) => [c.empty ?? false, c.unverified]), [
+    [true, false], [false, true], [true, false], [false, false], [true, false],
+  ]);
+  assert.deepEqual([first.cells.task.value, first.cells.datasets.value, first.cells.method.value], ["N/A", "N/A", "NAS"]);
+  assert.equal(first.problem, undefined);
+  assert.match(second.problem, /Не удалось извлечь данные/);
 });
 
 test("ответ без утверждений и без статей не ломает страницу", async () => {
   reply({ answer: "Ничего не найдено" });
   const result = await ask();
-  assert.deepEqual(result.answer.summary, [{ text: "Ничего не найдено", citationIds: [], unverified: false }]);
+  assert.equal(result.answer.text, "Ничего не найдено");
+  assert.deepEqual(result.answer.summary, []);
   assert.deepEqual([result.papers, result.citations, result.compareRows], [[], [], []]);
 });
 

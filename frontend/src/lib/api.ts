@@ -39,11 +39,12 @@ interface ApiCitation {
 interface ApiClaim {
   claim_text: string;
   citation_indices?: number[];
-  verified?: boolean;
+  verified?: boolean | null;
 }
 
 interface ApiTableRow {
   arxiv_id: string;
+  status?: string;
   title?: string;
   task?: string;
   method?: string;
@@ -137,17 +138,30 @@ function cellText(value: string | string[] | undefined): string {
   return value.trim();
 }
 
+/** Статья выбрана для сравнения, но данных по ней нет: причина по статусу строки от backend. */
+const ROW_PROBLEMS: Record<string, string> = {
+  failed: "Не удалось извлечь данные: языковая модель не ответила или вернула неверный ответ.",
+  timeout: "Не успели извлечь данные за отведённое время.",
+  no_text: "Нет доступного текста статьи.",
+};
+
+/** N/A от модели — это «не нашла», а не значение. */
+function isBlank(text: string): boolean {
+  return /^(n\/?\s?a\.?|н\/д)?$/i.test(text.trim());
+}
+
 function toCompareCell(
   original: string | string[] | undefined,
   field: string,
   row: ApiTableRow,
 ): CompareCell {
   const originalText = cellText(original);
+  if (isBlank(originalText)) return { value: originalText || "Не извлечено", empty: true, unverified: false };
   const displayValue = cellText(row.display?.[field]);
   const citationIndex =
     row.field_citation_indices?.[field]?.[0] ?? row.citation_indices?.[0];
   return {
-    value: displayValue || originalText || "Не извлечено",
+    value: displayValue || originalText,
     citationId: citationIndex ? `c${citationIndex}` : undefined,
     unverified: !row.field_verification?.[field],
   };
@@ -156,6 +170,7 @@ function toCompareCell(
 function toCompareRow(row: ApiTableRow): CompareRow {
   return {
     paperId: row.arxiv_id,
+    problem: row.status && row.status !== "ok" ? ROW_PROBLEMS[row.status] ?? ROW_PROBLEMS.failed : undefined,
     cells: {
       task: toCompareCell(row.task, "task", row),
       method: toCompareCell(row.method, "method", row),
@@ -166,24 +181,13 @@ function toCompareRow(row: ApiTableRow): CompareRow {
   };
 }
 
-function toAnswerBlocks(
-  answer: string,
-  review: string,
-  claims: ApiClaim[],
-): AnswerBlock[] {
-  const blocks = claims.map((claim) => ({
+function toClaimBlock(claim: ApiClaim): AnswerBlock {
+  return {
     text: claim.claim_text,
     citationIds: (claim.citation_indices ?? []).map((index) => `c${index}`),
-    unverified: !claim.verified,
-  }));
-
-  if (blocks.length === 0 && answer) {
-    blocks.push({ text: answer, citationIds: [], unverified: false });
-  }
-  if (review) {
-    blocks.push({ text: `Краткий обзор: ${review}`, citationIds: [], unverified: false });
-  }
-  return blocks;
+    unverified: claim.verified === false,
+    pending: claim.verified === undefined || claim.verified === null,
+  };
 }
 
 function parseJson(body: string): (ApiResponse & { detail?: unknown }) | null {
@@ -206,7 +210,9 @@ function toWorkspaceResult(filters: SearchFilters, payload: ApiResponse): Worksp
   return {
     answer: {
       question: filters.query,
-      summary: toAnswerBlocks(payload.answer, payload.review ?? "", payload.claims ?? []),
+      text: payload.answer ?? "",
+      review: payload.review ?? "",
+      summary: (payload.claims ?? []).map(toClaimBlock),
     },
     papers: (payload.papers ?? []).map(toPaper),
     citations,

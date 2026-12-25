@@ -82,7 +82,7 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
 
   // пока раздел пуст, вместо пустой карточки показываем заглушку загрузки
   const hasPartial = !!result && (
-    tab === "answer" ? result.answer.summary.some((block) => block.text.trim())
+    tab === "answer" ? !!result.answer.text?.trim() || result.answer.summary.length > 0
       : tab === "papers" ? result.papers.length > 0
         : result.compareRows.length > 0
   );
@@ -209,7 +209,11 @@ export function WorkspacePage({ filters, onChange }: WorkspacePageProps) {
                   </div>
                 </section>
               ) : (
-                <ComparisonTable rows={result.compareRows} papers={papers} citations={citations} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
+                <div className="space-y-5">
+                  {/* причина неполной таблицы видна здесь же, а не только на вкладке ответа */}
+                  {result.degraded && <VerificationNotice flags={result.unverifiedFlags} degraded errorCode={result.errorCode} />}
+                  <ComparisonTable rows={result.compareRows} papers={papers} citations={citations} onOpenPaper={openPaperById} onOpenCitation={openCitation} />
+                </div>
               )}
             </div>
           </main>
