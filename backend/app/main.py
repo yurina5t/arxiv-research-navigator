@@ -25,6 +25,8 @@ from .utils.llm import llm_is_configured
 
 logger = logging.getLogger(__name__)
 OUTER_DEADLINE_GRACE_SECONDS = 15.0
+# заметно меньше 180 секунд тишины, после которых сайт прерывает запрос
+STREAM_HEARTBEAT_SECONDS = 15.0
 
 app = FastAPI(title="arXiv Research Navigator API", version="0.1.0")
 app.add_middleware(
@@ -300,8 +302,13 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                 item = None
             else:
                 try:
-                    item = await asyncio.wait_for(event_queue.get(), timeout=remaining)
+                    item = await asyncio.wait_for(
+                        event_queue.get(), timeout=min(remaining, STREAM_HEARTBEAT_SECONDS)
+                    )
                 except asyncio.TimeoutError:
+                    if loop.time() < deadline:
+                        yield ": keep-alive\n\n"  # комментарий SSE: шаг ещё выполняется
+                        continue
                     item = None
 
             if item is None:

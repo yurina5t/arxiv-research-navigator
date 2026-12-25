@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Any
 
+from ...utils.facts import same_facts
 from ..state import GraphState
 
 FUZZY_THRESHOLD = 0.7
@@ -30,21 +31,26 @@ def normalize(text: str) -> str:
 
 def _contains(value: Any, source: str) -> bool:
     normalized_value = normalize(str(value))
-    return bool(normalized_value) and normalized_value in normalize(source)
+    if not normalized_value:
+        return False
+    # часть более длинного числа — другое число: «на 10» не подтверждается текстом «на 100»
+    before = r"(?<!\d)(?<!\d[.,])" if normalized_value[0].isdigit() else ""
+    after = r"(?!\d|[.,]\d)" if normalized_value[-1].isdigit() else ""
+    return bool(re.search(before + re.escape(normalized_value) + after, normalize(source)))
 
 
 def _tokens(text: str) -> list[str]:
-    return normalize(text).split()
+    return [token for raw in normalize(text).split() if (token := raw.strip(".,;:!?()[]\"'"))]
 
 
 def _fuzzy_contains(value: str, source: str, threshold: float = FUZZY_THRESHOLD) -> bool:
-    """True, если не менее threshold токенов значения встречаются в источнике."""
+    """Пересказ: в источнике есть не менее threshold слов значения, а числа и отрицания те же."""
     value_tokens = _tokens(value)
     if not value_tokens:
         return False
     source_tokens = set(_tokens(source))
     covered = sum(1 for token in value_tokens if token in source_tokens)
-    return covered / len(value_tokens) >= threshold
+    return covered / len(value_tokens) >= threshold and same_facts(value, source)
 
 
 def _match_value(value: str, source: str) -> str:

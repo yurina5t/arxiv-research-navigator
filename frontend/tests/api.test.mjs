@@ -68,6 +68,22 @@ test("поток: ошибка arXiv внутри потока — понятн�
   assert.equal((await failure(ask())).title, "arXiv временно недоступен");
 });
 
+test("поток: keep-alive продлевает ожидание долгого шага", async () => {
+  const encoder = new TextEncoder();
+  globalThis.fetch = async () => new Response(new ReadableStream({
+    async start(controller) {
+      for (let i = 0; i < 6; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        controller.enqueue(encoder.encode(": keep-alive\n\n"));
+      }
+      controller.enqueue(encoder.encode(sse(["done", { answer: "Готово" }])));
+      controller.close();
+    },
+  }));
+  // всего около 240 мс, но без событий поток молчит не больше 40
+  assert.equal((await ask(undefined, 150)).answer.summary[0].text, "Готово");
+});
+
 test("поток оборвался без итога — понятная ошибка", async () => {
   reply(sse(["state", { progress: "Формируем ответ", result: { answer: "" } }]));
   const error = await failure(ask());
