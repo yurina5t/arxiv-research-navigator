@@ -23,6 +23,7 @@ class PaperSource(ABC):
         categories: list[str] | None,
         max_papers: int,
         top_k: int,
+        question: str = "",
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         papers = self.search(query, period, categories, max_papers, top_k)
         chunks = self.get_chunks(

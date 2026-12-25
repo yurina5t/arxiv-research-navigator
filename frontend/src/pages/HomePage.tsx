@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Logo } from "../components/Logo";
 import { SearchForm } from "../components/SearchForm";
 import { SUGGESTED_QUERIES } from "../data/demo";
+import { sourceNote, waitNote } from "../lib/corpus";
 import type { SearchFilters } from "../types";
 
 interface HomePageProps {
@@ -46,6 +47,8 @@ export function HomePage({ filters, onChange }: HomePageProps) {
             onChange={onChange}
             onSubmit={() => runSearch()}
           />
+          <p className="mt-4 text-sm leading-relaxed text-muted">{sourceNote(filters.mode)}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">{waitNote(filters.mode)}</p>
         </div>
 
         <div className="mt-8">

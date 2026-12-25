@@ -54,7 +54,7 @@ class Settings:
     )
     embedding_batch_size: int = _bounded_int("EMBEDDING_BATCH_SIZE", 128, 1, 512)
     embedding_threads: int = _bounded_int("EMBEDDING_THREADS", 4, 1, 16)
-    top_k_chunks: int = _bounded_int("RAG_TOP_K", 8, 1, 12)
+    top_k_chunks: int = _bounded_int("RAG_TOP_K", 20, 1, 30)
     max_papers: int = _bounded_int("RAG_MAX_PAPERS", 20, 1, 100)
     production_stub_count: int = _bounded_int("PRODUCTION_STUB_COUNT", 10, 1, 100)
 

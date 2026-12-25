@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Any
 
+from ...utils.facts import same_facts
 from ..state import GraphState
 
 FUZZY_THRESHOLD = 0.7
@@ -28,23 +29,46 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
+# дефис перед числом — минус, если он не продолжает число, слово или формулу: «5-10%», «top-5», «$5$-10»
+_ENDS_WITH_MINUS = re.compile(r"(?:^|[^\w.%)\]}$-]|(?<![\w.%)\]}])\$)-$")
+
+
 def _contains(value: Any, source: str) -> bool:
     normalized_value = normalize(str(value))
-    return bool(normalized_value) and normalized_value in normalize(source)
+    if not normalized_value:
+        return False
+    # часть более длинного числа — другое число: «на 10» не подтверждается текстом «на 100»
+    before = r"(?<!\d)(?<!\d[.,])" if normalized_value[0].isdigit() else ""
+    after = r"(?!\d|[.,]\d)" if normalized_value[-1].isdigit() else ""
+    source = normalize(source)
+    signed = re.match(r"(-?)[\d.]*\d", normalized_value)
+    for match in re.finditer(before + re.escape(normalized_value) + after, source):
+        if not signed:
+            return True
+        # «10%» не подтверждается текстом «-10%», а «-10%» — диапазоном «5-10%»
+        sign_end = match.start() + len(signed[1])
+        if bool(_ENDS_WITH_MINUS.search(source[max(0, sign_end - 3) : sign_end])) == bool(signed[1]):
+            return True
+    return False
+
+
+def _is_blank(value: Any) -> bool:
+    """N/A в таблице значит «модель не нашла»: сверять с источником нечего."""
+    return str(value).strip().rstrip(".").casefold() in {"", "n/a", "n.a", "na"}
 
 
 def _tokens(text: str) -> list[str]:
-    return normalize(text).split()
+    return [token for raw in normalize(text).split() if (token := raw.strip(".,;:!?()[]\"'"))]
 
 
 def _fuzzy_contains(value: str, source: str, threshold: float = FUZZY_THRESHOLD) -> bool:
-    """True, если не менее threshold токенов значения встречаются в источнике."""
+    """Пересказ: в источнике есть не менее threshold слов значения, а числа и отрицания те же."""
     value_tokens = _tokens(value)
     if not value_tokens:
         return False
     source_tokens = set(_tokens(source))
     covered = sum(1 for token in value_tokens if token in source_tokens)
-    return covered / len(value_tokens) >= threshold
+    return covered / len(value_tokens) >= threshold and same_facts(value, source)
 
 
 def _match_value(value: str, source: str) -> str:
@@ -129,7 +153,7 @@ def run(state: GraphState) -> GraphState:
         field_indices: dict[str, list[int]] = {}
         field_levels: dict[str, str] = {}
         for field, values in field_values.items():
-            present = [str(value) for value in values if str(value).strip()]
+            present = [str(value) for value in values if not _is_blank(value)]
             if not present:
                 
                 field_checks[field] = True
@@ -185,6 +209,8 @@ def run(state: GraphState) -> GraphState:
                 f"Строка таблицы для {row.get('arxiv_id', 'статьи')} содержит неподтверждённые поля: "
                 f"{', '.join(row['unverified_fields']) or 'citation_indices'}"
             )
+        if row.get("status", "ok") != "ok":
+            row["verified"] = None  # проверять было нечего
 
     for citation in state.get("citations", []):
         index = citation.get("index")

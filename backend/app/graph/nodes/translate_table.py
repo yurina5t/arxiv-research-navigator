@@ -13,6 +13,7 @@ from openai import (
 )
 from pydantic import BaseModel, Field, ValidationError
 
+from ...utils.facts import translation_problem
 from ...utils.llm import get_chat_model, llm_error_code, llm_is_configured
 from ..state import GraphState, mark_degraded
 
@@ -20,14 +21,14 @@ logger = logging.getLogger(__name__)
 
 TABLE_FIELDS = ("task", "method", "datasets", "metrics", "result")
 LIST_FIELDS = ("datasets", "metrics")
+# названия датасетов и метрик не переводим: показываем те, что прошли проверку
+TRANSLATED_FIELDS = tuple(field for field in TABLE_FIELDS if field not in LIST_FIELDS)
 
 
 class _RowTranslation(BaseModel):
     row_index: int = Field(description="Индекс строки таблицы, начиная с 0")
     task: str = ""
     method: str = ""
-    datasets: list[str] = Field(default_factory=list)
-    metrics: list[str] = Field(default_factory=list)
     result: str = ""
 
 
@@ -46,8 +47,7 @@ _PROMPT = ChatPromptTemplate.from_messages(
             "numbers, equations and abbreviations exactly as-is (e.g. F1, EM, QASPER, BERT)."
             "2. Translate natural language text (task, method descriptions, result) faithfully. "
             "Do not add, remove or improve any information."
-            "3. Return a translation for every row index given; do not skip rows."
-            "4. Keep list fields (datasets, metrics) as lists of the same length and order.",
+            "3. Return a translation for every row index given; do not skip rows.",
         ),
         ("human", "Строки таблицы в JSON:\n{rows_json}"),
     ]
@@ -62,7 +62,8 @@ def run(state: GraphState) -> GraphState:
     rows = state.get("table", [])
     for row in rows:
         row.setdefault("display", _original_display(row))
-    if not rows:
+    filled = [index for index, row in enumerate(rows) if any(str(row.get(field) or "") for field in TRANSLATED_FIELDS)]
+    if not filled:
         return state
 
     deadline = state.get("deadline_monotonic")
@@ -83,8 +84,8 @@ def run(state: GraphState) -> GraphState:
         return state
 
     payload = [
-        {"row_index": index, **_original_display(row)}
-        for index, row in enumerate(rows)
+        {"row_index": index, **{field: rows[index].get(field, "") for field in TRANSLATED_FIELDS}}
+        for index in filled
     ]
     try:
         structured_llm = get_chat_model().with_structured_output(_TableTranslation)
@@ -120,15 +121,23 @@ def run(state: GraphState) -> GraphState:
         translation = by_index.get(index)
         if translation is None:
             continue  
-        display: dict[str, object] = {}
-        for field in TABLE_FIELDS:
-            original = row.get(field, [] if field in LIST_FIELDS else "")
-            translated = getattr(translation, field)
-            if field in LIST_FIELDS:
-                values = list(translated)[: len(original)]
-                values += list(original)[len(values):]
-                display[field] = values
+        # проверку цитат прошёл оригинал, поэтому перевод с другими фактами показывать нельзя
+        display = _original_display(row)
+        rejected = []
+        for field in TRANSLATED_FIELDS:
+            original = str(row.get(field, ""))
+            translated = getattr(translation, field).strip()
+            if not translated or not original:  # пустую ячейку перевод не заполняет
+                continue
+            problem = translation_problem(original, translated)
+            if problem:
+                rejected.append(f"{field} ({problem})")
             else:
-                display[field] = translated.strip() or original
+                display[field] = translated
         row["display"] = display
+        if rejected:
+            state.setdefault("unverified_flags", []).append(
+                f"Перевод строки для {row.get('arxiv_id', 'статьи')} показан не полностью, "
+                f"оставлен оригинал: {', '.join(rejected)}"
+            )
     return state

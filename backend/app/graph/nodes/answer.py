@@ -36,7 +36,9 @@ _PROMPT = ChatPromptTemplate.from_messages(
 
 def run(state: GraphState) -> GraphState:
     set_progress(state, "Формируем ответ")
-    chunks = state.get("retrieved_chunks", [])[: settings.top_k_chunks]
+    retrieved = state.get("retrieved_chunks", [])
+    chunks = retrieved[: settings.top_k_chunks]  # по этим фрагментам строится ответ
+    # источники — все фрагменты: на добор для таблицы тоже ведут ссылки из её ячеек
     state["citations"] = [
         {
             "index": index,
@@ -46,11 +48,14 @@ def run(state: GraphState) -> GraphState:
             "url": chunk.get("url", ""),
             "text": chunk.get("text", ""),
         }
-        for index, chunk in enumerate(chunks, start=1)
+        for index, chunk in enumerate(retrieved, start=1)
     ]
 
     if not chunks:
         state["answer"] = (
+            "В arXiv не найдено подходящих фрагментов по выбранным условиям. "
+            "Попробуйте изменить вопрос, период или категории."
+            if state.get("mode") == "production" else
             "В корпусе не найдено подходящих фрагментов. Проверьте период, категории или загрузите полный текст корпуса."
         )
         state["review"] = ""

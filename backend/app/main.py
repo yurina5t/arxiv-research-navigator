@@ -7,6 +7,8 @@ import logging
 import threading
 import time
 
+import requests
+
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,9 +22,13 @@ from .graph.builder import build_graph
 from .graph.state import mark_degraded, progress_callback
 from .schemas import ErrorResponse, QueryRequest, QueryResponse
 from .utils.llm import llm_is_configured
+from .utils.request_log import QueryLog, setup_logging
 
+setup_logging()
 logger = logging.getLogger(__name__)
 OUTER_DEADLINE_GRACE_SECONDS = 15.0
+# заметно меньше 180 секунд тишины, после которых сайт прерывает запрос
+STREAM_HEARTBEAT_SECONDS = 15.0
 
 app = FastAPI(title="arXiv Research Navigator API", version="0.1.0")
 app.add_middleware(
@@ -99,6 +105,7 @@ def _initial_query_state(request: QueryRequest) -> dict:
         "degraded": False,
         "error_code": None,
         "deadline_monotonic": time.monotonic() + settings.query_deadline_seconds,
+        "timings": {},
     }
 
 
@@ -171,6 +178,17 @@ async def llm_timeout_handler(_: Request, error: APITimeoutError) -> JSONRespons
     )
 
 
+@app.exception_handler(requests.RequestException)
+async def source_error_handler(_: Request, error: requests.RequestException) -> JSONResponse:
+    logger.warning("Scientific source request failed: %s", type(error).__name__)
+    return _error_response(
+        503,
+        "SOURCE_UNAVAILABLE",
+        "arXiv временно недоступен. Повторите поиск позже или выберите наш корпус.",
+        retryable=True,
+    )
+
+
 @app.exception_handler(Exception)
 async def internal_error_handler(_: Request, error: Exception) -> JSONResponse:
     logger.error(
@@ -184,15 +202,21 @@ async def internal_error_handler(_: Request, error: Exception) -> JSONResponse:
 
 @app.post("/query", response_model=QueryResponse)
 async def query(request: QueryRequest) -> QueryResponse:
+    query_log = QueryLog(request.mode)
     initial_state = _initial_query_state(request)
     latest_state = {"value": copy.deepcopy(initial_state)}
     state_lock = threading.Lock()
 
     def invoke_graph_stream() -> dict:
         result = initial_state
-        for result in graph.stream(initial_state, stream_mode="values"):
-            with state_lock:
-                latest_state["value"] = copy.deepcopy(result)
+        try:
+            for result in graph.stream(initial_state, stream_mode="values"):
+                with state_lock:
+                    latest_state["value"] = copy.deepcopy(result)
+        except Exception as error:
+            query_log.finish({**result, "timings": initial_state["timings"]}, error)
+            raise
+        query_log.finish(result)
         return result
 
     task = asyncio.create_task(run_in_threadpool(invoke_graph_stream))
@@ -217,13 +241,29 @@ async def query(request: QueryRequest) -> QueryResponse:
             "Граф не завершился до внешнего дедлайна; возвращён последний доступный результат.",
         )
         result["error_code"] = "QUERY_TIMEOUT"
+        query_log.finish(result)
         return _query_response(result, request.mode)
     result = task.result()
     return _query_response(result, request.mode)
 
 
+def _stream_error(error: BaseException) -> dict:
+    """Те же коды, что у обработчиков ошибок выше: поток уже ответил 200, поэтому код передаётся в событии."""
+    if isinstance(error, requests.RequestException):
+        return {"code": "SOURCE_UNAVAILABLE", "message": "arXiv временно недоступен. Повторите поиск позже или выберите наш корпус.", "retryable": True}
+    if isinstance(error, FileNotFoundError):
+        code = "INDEX_MISSING" if "faiss" in str(error).lower() else "CORPUS_MISSING"
+        return {"code": code, "message": "Необходимый корпус или индекс не найден.", "details": str(error), "retryable": False}
+    if isinstance(error, APITimeoutError):
+        return {"code": "LLM_TIMEOUT", "message": "Время ожидания LLM истекло.", "retryable": True}
+    if isinstance(error, ValueError):
+        return {"code": "INDEX_MISMATCH", "message": "Индекс не соответствует корпусу.", "details": str(error), "retryable": False}
+    return {"code": "INTERNAL", "message": "Внутренняя ошибка обработки запроса.", "retryable": True}
+
+
 @app.post("/query/stream")
 async def query_stream(request: QueryRequest) -> StreamingResponse:
+    query_log = QueryLog(request.mode)
     initial_state = _initial_query_state(request)
     latest_state = {"value": copy.deepcopy(initial_state)}
     state_lock = threading.Lock()
@@ -252,9 +292,11 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
             for state in graph.stream(initial_state, stream_mode="values"):
                 result = state
                 publish_state(state)
+            query_log.finish(result)
             publish("finished", None)
             return result
         except Exception as error:
+            query_log.finish({**result, "timings": initial_state["timings"]}, error)
             publish("failed", error)
         finally:
             progress_callback.reset(callback_token)
@@ -273,8 +315,13 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                 item = None
             else:
                 try:
-                    item = await asyncio.wait_for(event_queue.get(), timeout=remaining)
+                    item = await asyncio.wait_for(
+                        event_queue.get(), timeout=min(remaining, STREAM_HEARTBEAT_SECONDS)
+                    )
                 except asyncio.TimeoutError:
+                    if loop.time() < deadline:
+                        yield ": keep-alive\n\n"  # комментарий SSE: шаг ещё выполняется
+                        continue
                     item = None
 
             if item is None:
@@ -292,6 +339,7 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                     "Граф не завершился до внешнего дедлайна; возвращён последний доступный результат.",
                 )
                 result["error_code"] = "QUERY_TIMEOUT"
+                query_log.finish(result)
                 yield _sse_event(
                     "state",
                     {
@@ -324,20 +372,14 @@ async def query_stream(request: QueryRequest) -> StreamingResponse:
                 return
             else:
                 error = value
+                # в тексте сетевой ошибки arXiv есть адрес со словами вопроса, поэтому пишем только тип
+                network = isinstance(error, requests.RequestException)
                 logger.error(
-                    "Query stream graph failed",
-                    exc_info=(type(error), error, error.__traceback__),
+                    "Query stream graph failed: %s",
+                    type(error).__name__,
+                    exc_info=None if network else (type(error), error, error.__traceback__),
                 )
-                yield _sse_event(
-                    "error",
-                    {
-                        "error": {
-                            "code": "INTERNAL",
-                            "message": "Внутренняя ошибка обработки запроса.",
-                            "retryable": True,
-                        }
-                    },
-                )
+                yield _sse_event("error", {"error": _stream_error(error)})
                 return
 
     return StreamingResponse(stream_events(), media_type="text/event-stream")

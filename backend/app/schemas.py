@@ -65,6 +65,8 @@ class QueryClaim(AnswerClaim):
 class QueryTableRow(TableRow):
     arxiv_id: str = ""
     title: str = ""
+    # ok — строка извлечена; failed, timeout, no_text — статья выбрана для сравнения, но данных по ней нет
+    status: Literal["ok", "failed", "timeout", "no_text"] = "ok"
     field_verification: dict[str, bool] = Field(default_factory=dict)
     field_citation_indices: dict[str, list[int]] = Field(default_factory=dict)
     verified: bool | None = None

@@ -47,7 +47,7 @@ def get_chat_model() -> ChatOpenAI:
         raise RuntimeError(
             "Set NEURALDEEP_API_KEY, NEURALDEEP_BASE_URL and NEURALDEEP_MODEL to enable LLM nodes."
         )
-    logger.info(
+    logger.debug(
         "Creating LLM client (timeout=%ss, retries=%s, retry backoff=%ss)",
         settings.llm_timeout_seconds,
         settings.llm_max_retries,

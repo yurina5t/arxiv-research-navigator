@@ -13,10 +13,11 @@ from openai import (
 from pydantic import ValidationError
 
 from ...schemas import TableRow
+from ...services.paper_chunks import TABLE_PAPERS, table_chunks
 from ...utils.llm import get_chat_model, llm_error_code, llm_is_configured
 from ..state import GraphState, mark_degraded, set_progress
 
-MAX_EXTRACTION_CALLS = 5
+MAX_EXTRACTION_CALLS = TABLE_PAPERS
 logger = logging.getLogger(__name__)
 
 _PROMPT = ChatPromptTemplate.from_messages(
@@ -59,15 +60,30 @@ _PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
+
+def _empty_row(paper: dict, status: str) -> dict:
+    """Статья остаётся в таблице, даже если данные по ней получить не удалось."""
+    return {
+        "task": "", "method": "", "datasets": [], "metrics": [], "result": "", "citation_indices": [],
+        "arxiv_id": str(paper.get("arxiv_id", "")), "title": paper.get("title", ""), "status": status,
+    }
+
+
 def run(state: GraphState) -> GraphState:
     set_progress(state, "Извлекаем таблицу")
     chunks = state.get("retrieved_chunks", [])
-    if not chunks or not llm_is_configured():
+    if not chunks:  # модель здесь ни при чём: статей нет или у них нет текста
+        papers = state.get("retrieved_papers", [])[:MAX_EXTRACTION_CALLS]
+        state["table"] = [_empty_row(paper, "no_text") for paper in papers]
+        if papers:
+            mark_degraded(state, "SOURCE_PARTIAL", "Таблица не извлечена: у найденных статей нет доступного текста.")
+        return state
+    if not llm_is_configured():
         state["table"] = []
         mark_degraded(
             state,
             "LLM_UNAVAILABLE",
-            "Таблица не извлечена: нет фрагментов или LLM не настроен.",
+            "Таблица не извлечена: LLM не настроен.",
         )
         return state
 
@@ -105,10 +121,12 @@ def run(state: GraphState) -> GraphState:
                 "QUERY_TIMEOUT",
                 "Извлечение таблицы остановлено по общему дедлайну; сохранён частичный результат.",
             )
+            rows.extend(_empty_row(rest, "timeout") for rest in papers[paper_index - 1 :])
             break
         arxiv_id = str(paper.get("arxiv_id", ""))
-        paper_chunks = chunks_by_paper.get(arxiv_id, [])[:5]
+        paper_chunks = table_chunks(chunks_by_paper.get(arxiv_id, []))
         if not paper_chunks:
+            rows.append(_empty_row(paper, "no_text"))
             continue
         context = "\n\n".join(
             f"[{index}] {str(chunk.get('text', ''))[:3000]}\nURL: {chunk.get('url', '')}"
@@ -134,6 +152,7 @@ def run(state: GraphState) -> GraphState:
                 code,
                 f"Не удалось извлечь строку таблицы для {arxiv_id}; частичный результат сохранён.",
             )
+            rows.append(_empty_row(paper, "failed"))
             continue
         except Exception as error:
             logger.exception("Unexpected table extraction failure for %s", arxiv_id)
@@ -142,12 +161,14 @@ def run(state: GraphState) -> GraphState:
                 llm_error_code(error),
                 f"Не удалось обработать строку таблицы для {arxiv_id}; частичный результат сохранён.",
             )
+            rows.append(_empty_row(paper, "failed"))
             continue
         rows.append(
             {
                 **row.model_dump(),
                 "arxiv_id": arxiv_id,
                 "title": paper.get("title", ""),
+                "status": "ok",
             }
         )
     state["table"] = rows

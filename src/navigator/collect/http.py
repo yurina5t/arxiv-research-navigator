@@ -32,9 +32,12 @@ def _request(method: str, url: str, *, host_delay: float, retries: int, **kw) ->
         try:
             r = _session.request(method, url, **kw)
         except requests.RequestException:
-            time.sleep(2 ** attempt * 3)
+            if attempt < retries - 1:
+                time.sleep(2 ** attempt * 3)
             continue
         if r.status_code in (429, 500, 502, 503, 504):
+            if attempt == retries - 1:  # попыток больше нет, ждать незачем
+                break
             ra = r.headers.get("Retry-After", "")
             time.sleep(int(ra) if ra.isdigit() else 2 ** attempt * 5)
             continue

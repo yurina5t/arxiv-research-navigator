@@ -267,7 +267,7 @@ class BM25SearchTests(unittest.TestCase):
         self.assertIn("text", chunks[0])
         self.assertIn("url", chunks[0])
 
-    def test_graph_production_mode_uses_stub_source_through_collect(self):
+    def test_graph_production_mode_uses_selected_source(self):
         state = {
             "user_query": "RAG",
             "mode": "production",
@@ -286,6 +286,7 @@ class BM25SearchTests(unittest.TestCase):
         }
 
         with (
+            patch("app.services.sources.factory._live_source", return_value=ProductionSource(stub_count=10)),
             patch("app.graph.nodes.query_parse.llm_is_configured", return_value=False),
             patch("app.graph.nodes.answer.llm_is_configured", return_value=False),
             patch("app.graph.nodes.extract.llm_is_configured", return_value=False),
@@ -370,12 +371,12 @@ class BM25SearchTests(unittest.TestCase):
         def slow_graph(state, stream_mode):
             self.assertEqual(stream_mode, "values")
             yield {**state, "retrieved_papers": papers, "progress": "Ищем статьи"}
-            time.sleep(0.05)
+            time.sleep(0.6)
 
         with (
             patch(
                 "app.main.settings",
-                SimpleNamespace(query_deadline_seconds=0.005),
+                SimpleNamespace(query_deadline_seconds=0.2),
             ),
             patch("app.main.OUTER_DEADLINE_GRACE_SECONDS", 0.0),
             patch("app.main.graph.stream", side_effect=slow_graph),
@@ -403,12 +404,12 @@ class BM25SearchTests(unittest.TestCase):
                 "retrieved_chunks": [{"arxiv_id": "2501.00001", "text": "Evidence"}],
                 "citations": citations,
             }
-            time.sleep(0.05)
+            time.sleep(0.6)
 
         with (
             patch(
                 "app.main.settings",
-                SimpleNamespace(query_deadline_seconds=0.005),
+                SimpleNamespace(query_deadline_seconds=0.2),
             ),
             patch("app.main.OUTER_DEADLINE_GRACE_SECONDS", 0.0),
             patch("app.main.graph.stream", side_effect=slow_graph),
@@ -541,21 +542,25 @@ class BM25SearchTests(unittest.TestCase):
     def test_answer_limits_chunks_and_context(self):
         from app.graph.nodes import answer
 
+        prompts = []
+
         class CapturingChatModel:
             def with_structured_output(self, schema):
-                return RunnableLambda(
-                    lambda payload: schema(answer="Ответ", review="", claims=[])
-                )
+                def reply(payload):
+                    prompts.append(payload.to_string())
+                    return schema(answer="Ответ", review="", claims=[])
+
+                return RunnableLambda(reply)
 
         state = {
             "user_query": "RAG",
             "retrieved_chunks": [
                 {
                     "arxiv_id": str(index),
-                    "text": "x" * 3000,
+                    "text": "x" * 3000 + "конец",
                     "url": "https://example.test",
                 }
-                for index in range(20)
+                for index in range(40)
             ],
         }
         with (
@@ -567,7 +572,11 @@ class BM25SearchTests(unittest.TestCase):
         ):
             result = answer.run(state)
 
-        self.assertEqual(len(result["citations"]), 8)
+        limit = answer.settings.top_k_chunks
+        self.assertIn(f"[{limit}] x", prompts[0])
+        self.assertNotIn(f"[{limit + 1}] x", prompts[0])
+        self.assertNotIn("конец", prompts[0])  # длинный фрагмент обрезан
+        self.assertEqual(len(result["citations"]), 40)  # источники таблицы не теряются
         self.assertEqual(result["answer"], "Ответ")
 
     def test_answer_deadline_skips_llm_and_preserves_citations(self):
