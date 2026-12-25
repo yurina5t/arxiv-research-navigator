@@ -451,6 +451,7 @@ class BM25SearchTests(unittest.TestCase):
         state = {
             "retrieved_chunks": [
                 {
+                    "arxiv_id": "2501.00001",
                     "text": "The RAG\u2011based method uses the \u201cQASPER\u201d dataset with F1 score."
                 }
             ],

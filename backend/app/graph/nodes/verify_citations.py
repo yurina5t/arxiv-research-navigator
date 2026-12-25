@@ -141,7 +141,14 @@ def run(state: GraphState) -> GraphState:
         flags.append("Ответ не содержит claims для проверки дословных цитат.")
 
     for row in state.get("table", []):
-        indices = row.get("citation_indices", [])
+        # строку подтверждают только фрагменты её статьи: модель может ошибиться номером и сослаться на чужую
+        paper_id = str(row.get("arxiv_id", ""))
+        indices = [
+            index
+            for index in row.get("citation_indices", [])
+            if str(chunks_by_index.get(index, {}).get("arxiv_id", "")) == paper_id
+        ]
+        row["citation_indices"] = indices
         field_values = {
             "task": [row.get("task", "")],
             "method": [row.get("method", "")],

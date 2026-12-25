@@ -18,7 +18,7 @@ SOURCE = (
 
 def verified(result: str, source: str = SOURCE) -> bool:
     state = {
-        "retrieved_chunks": [{"text": source}],
+        "retrieved_chunks": [{"arxiv_id": "1", "text": source}],
         "claims": [],
         "citations": [],
         "table": [{"arxiv_id": "1", "result": result, "citation_indices": [1]}],

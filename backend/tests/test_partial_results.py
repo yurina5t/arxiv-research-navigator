@@ -44,6 +44,22 @@ ROW = TableRow(task="N/A", method="n/a", datasets=["SQuAD", "N/A"], metrics=["N/
 
 
 class TableTests(unittest.TestCase):
+    def test_row_is_not_confirmed_by_another_paper(self):
+        # фрагменты 1 и 2 содержат SQuAD, но принадлежат разным статьям; номера 0 и 99 не существуют
+        def row(indices):
+            return TableRow(method="N/A", datasets=["SQuAD"], citation_indices=indices)
+
+        first, second = run_table(state(), row([2]), row([1, 0, 99, 2]))["table"]
+        self.assertFalse(first["field_verification"]["datasets"])
+        self.assertEqual((first["citation_indices"], first["citations"]), ([], []))
+        self.assertTrue(second["field_verification"]["datasets"])
+        self.assertEqual((second["citation_indices"], second["field_citation_indices"]["datasets"]), ([2], [2]))
+
+    def test_na_string_does_not_lose_the_row(self):
+        row = TableRow.model_validate({"method": "M", "datasets": "N/A", "metrics": None})
+        self.assertEqual((row.datasets, row.metrics), (["N/A"], []))
+        self.assertEqual(TableRow.model_json_schema()["properties"]["datasets"]["type"], "array")
+
     def test_not_available_is_not_an_unverified_fact(self):
         row = run_table(state(retrieved_papers=PAPERS[:1]), ROW)["table"][0]
         self.assertEqual((row["task"], row["datasets"], row["metrics"]), ("N/A", ["SQuAD", "N/A"], ["N/A"]))  # текст модели не меняем

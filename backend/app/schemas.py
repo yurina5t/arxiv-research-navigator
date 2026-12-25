@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Period(BaseModel):
@@ -55,6 +55,14 @@ class TableRow(BaseModel):
         default_factory=list,
         description="1-based индексы фрагментов, из которых взяты значения",
     )
+
+    @field_validator("datasets", "metrics", mode="before")
+    @classmethod
+    def _as_list(cls, value: Any) -> Any:
+        """Инструкция просит писать N/A, если данных нет: строка вместо списка не должна терять всю строку таблицы."""
+        if value is None:
+            return []
+        return [value] if isinstance(value, str) else value
 
 
 class QueryClaim(AnswerClaim):
