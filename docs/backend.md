@@ -53,30 +53,6 @@ python scripts/build_chunk_index.py
 
 Скрипт создаёт `data/processed/chunks.faiss` и манифест `data/processed/chunks.faiss.json`. При изменении корпуса или модели перестройте индекс. При запуске backend проверяет модель, порядок `chunk_id`, контрольную сумму корпуса и соответствие файла индекса манифесту.
 
-## Перенос FAISS в Qdrant
-
-Для запуска Qdrant локально через Docker из корня проекта выполните:
-
-```powershell
-docker compose up -d qdrant
-Invoke-RestMethod http://localhost:6333/healthz
-python -m pip install -r requirements.txt
-```
-
-Перенесите готовый индекс вместе с payload:
-
-```powershell
-python scripts/migrate_faiss_to_qdrant.py --collection arxiv_chunks --batch-size 256
-```
-
-Скрипт проверяет manifest и порядок корпуса теми же проверками, что используются backend. ID точки равен позиции в FAISS (`0`–`44078` для текущего набора); payload содержит `chunk_id` и полный текст. Коллекция создаётся с метрикой cosine. После загрузки скрипт сверяет число точек, проверяет payload точки `0` и выполняет тестовый векторный поиск. Существующая коллекция не перезаписывается без явного `--recreate`:
-
-```powershell
-python scripts/migrate_faiss_to_qdrant.py --collection arxiv_chunks --recreate
-```
-
-Qdrant сохраняет данные в Docker volume `qdrant_storage`. `--recreate` удаляет целевую коллекцию целиком. Если перенос прервался после создания коллекции, запустите команду повторно с `--recreate`. Сам перенос не меняет backend: test-поиск продолжает читать FAISS-индекс локально.
-
 ## Запуск backend
 
 Заполните `.env` значениями `NEURALDEEP_BASE_URL`, `NEURALDEEP_API_KEY` и `NEURALDEEP_MODEL`, если нужны перевод запроса и генерация ответа/таблицы. `NEURALDEEP_MAX_COMPLETION_TOKENS` задаёт максимальную длину ответа модели; по умолчанию — 16384, допустимый диапазон — 1024–32768. `LLM_TIMEOUT_SECONDS` (60), `LLM_CONNECT_TIMEOUT_SECONDS` (10), `LLM_MAX_RETRIES` (2), `LLM_RETRY_BACKOFF_SECONDS` (0.5) и `QUERY_DEADLINE_SECONDS` (400) ограничивают запросы к модели и общий запрос; для них применяются серверные минимумы и максимумы. `.env` игнорируется Git; секреты не добавляйте в репозиторий.
@@ -118,7 +94,7 @@ Invoke-RestMethod http://127.0.0.1:8000/query `
 
 `POST /query` принимает обязательный `question`, `mode` (`test` по умолчанию), а также необязательные `period` (`from`, `to`) и `categories`. Frontend отправляет источник, выбранный на сайте: `test` («Наш корпус») или `production` («arXiv · интернет»). Ответ содержит `mode`, `sources_searched`, `answer`, `review`, `papers`, `claims`, `table`, `citations`, `unverified_flags`, `degraded` и `error_code`. Ошибки HTTP используют `{error: {code, message, details, retryable}}`; `/ready` сообщает статус корпуса, dense-индекса и LLM.
 
-## Статус интеграции на 07.12.2026
+## Статус интеграции на 27.12.2026
 
 Часть сведений устарела: режим `production` теперь ищет в настоящем arXiv, поиск стал двухэтапным, тестов бэкенда 61, тестов сайта 45. Свежие цифры качества и времени ответа — в [README](../README.md#качество-ответов).
 
@@ -128,7 +104,7 @@ Invoke-RestMethod http://127.0.0.1:8000/query `
 
 - все 12 backend unit-тестов проходят;
 - гибридный поиск объединяет BM25 и FAISS через RRF;
-- 44 079 FAISS-векторов перенесены в Qdrant с `chunk_id` и текстом в payload; health-check коллекции и тестовый поиск прошли;
+- 44 079 FAISS-векторов созданы, health-check коллекции и тестовый поиск прошли;
 - production-граф возвращал 10 статей-заглушек и 10 фрагментов-заглушек (заменено поиском по arXiv);
 - `data/processed/chunks.jsonl` найден в рабочем каталоге: 38 988 536 байт, 44 079 строк; повторное скачивание не требуется;
 - реальный test-запрос `POST /query` вернул HTTP 200 за 60.240 с: 7 статей, 10 цитат, 5 claims, 5 строк таблицы;
