@@ -79,7 +79,7 @@ Qdrant сохраняет данные в Docker volume `qdrant_storage`. `--rec
 
 ## Запуск backend
 
-Заполните `.env` значениями `NEURALDEEP_BASE_URL`, `NEURALDEEP_API_KEY` и `NEURALDEEP_MODEL`, если нужны перевод запроса и генерация ответа/таблицы. `NEURALDEEP_MAX_COMPLETION_TOKENS` задаёт максимальную длину ответа модели; по умолчанию — 16384, допустимый диапазон — 1024–32768. `LLM_TIMEOUT_SECONDS` (60), `LLM_CONNECT_TIMEOUT_SECONDS` (10), `LLM_MAX_RETRIES` (2), `LLM_RETRY_BACKOFF_SECONDS` (0.5) и `QUERY_DEADLINE_SECONDS` (120) ограничивают запросы к модели и общий запрос; для них применяются серверные минимумы и максимумы. `.env` игнорируется Git; секреты не добавляйте в репозиторий.
+Заполните `.env` значениями `NEURALDEEP_BASE_URL`, `NEURALDEEP_API_KEY` и `NEURALDEEP_MODEL`, если нужны перевод запроса и генерация ответа/таблицы. `NEURALDEEP_MAX_COMPLETION_TOKENS` задаёт максимальную длину ответа модели; по умолчанию — 16384, допустимый диапазон — 1024–32768. `LLM_TIMEOUT_SECONDS` (60), `LLM_CONNECT_TIMEOUT_SECONDS` (10), `LLM_MAX_RETRIES` (2), `LLM_RETRY_BACKOFF_SECONDS` (0.5) и `QUERY_DEADLINE_SECONDS` (400) ограничивают запросы к модели и общий запрос; для них применяются серверные минимумы и максимумы. `.env` игнорируется Git; секреты не добавляйте в репозиторий.
 
 Запустите API из корня проекта:
 
@@ -116,9 +116,11 @@ Invoke-RestMethod http://127.0.0.1:8000/query `
   -Method Post -ContentType "application/json" -Body $body
 ```
 
-`POST /query` принимает обязательный `question`, `mode` (`test` по умолчанию), а также необязательные `period` (`from`, `to`) и `categories`. Frontend отправляет `mode: "test"`. Ответ содержит `mode`, `sources_searched`, `answer`, `review`, `papers`, `claims`, `table`, `citations`, `unverified_flags`, `degraded` и `error_code`. Ошибки HTTP используют `{error: {code, message, details, retryable}}`; `/ready` сообщает статус корпуса, dense-индекса и LLM.
+`POST /query` принимает обязательный `question`, `mode` (`test` по умолчанию), а также необязательные `period` (`from`, `to`) и `categories`. Frontend отправляет источник, выбранный на сайте: `test` («Наш корпус») или `production` («arXiv · интернет»). Ответ содержит `mode`, `sources_searched`, `answer`, `review`, `papers`, `claims`, `table`, `citations`, `unverified_flags`, `degraded` и `error_code`. Ошибки HTTP используют `{error: {code, message, details, retryable}}`; `/ready` сообщает статус корпуса, dense-индекса и LLM.
 
-## Статус интеграции (07.12.2026)
+## Статус интеграции на 07.12.2026
+
+Часть сведений устарела: режим `production` теперь ищет в настоящем arXiv, поиск стал двухэтапным, тестов бэкенда 61, тестов сайта 45. Свежие цифры качества и времени ответа — в [README](../README.md#качество-ответов).
 
 Полный валидационный прогон извлечения выполнен с гибридным отбором фрагментов внутри известной статьи. Результаты сохранены в `data/eval_results/` и кратко зафиксированы в `docs/validation_cp2.md`; это предварительные метрики на dev-наборе без человеческой проверки статуса всех записей.
 
@@ -127,7 +129,7 @@ Invoke-RestMethod http://127.0.0.1:8000/query `
 - все 12 backend unit-тестов проходят;
 - гибридный поиск объединяет BM25 и FAISS через RRF;
 - 44 079 FAISS-векторов перенесены в Qdrant с `chunk_id` и текстом в payload; health-check коллекции и тестовый поиск прошли;
-- production-граф напрямую возвращает 10 stub-статей и 10 stub-чункков;
+- production-граф возвращал 10 статей-заглушек и 10 фрагментов-заглушек (заменено поиском по arXiv);
 - `data/processed/chunks.jsonl` найден в рабочем каталоге: 38 988 536 байт, 44 079 строк; повторное скачивание не требуется;
 - реальный test-запрос `POST /query` вернул HTTP 200 за 60.240 с: 7 статей, 10 цитат, 5 claims, 5 строк таблицы;
 - Node.js v26.13.1 и npm 11.20.0 установлены;
@@ -143,5 +145,3 @@ Invoke-RestMethod http://127.0.0.1:8000/query `
 - 15 ответов с предупреждением о недостаточном числе статей (менее 5);
 - 5 ответов с ошибкой валидации (например, таймауты, 503 ошибки);
 - 2 ответа с отсутствующим полем `review`.
-
-Планируется доработка обработки ошибок и улучшение качества stub-ответов в режиме `production`.

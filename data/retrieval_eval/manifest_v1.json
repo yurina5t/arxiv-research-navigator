@@ -1,0 +1,18 @@
+{
+  "protocol_sha256": "7b306832a0c20245c042005bcb8e998c6e89ad0bbcd390c43a90758d6f74804c",
+  "top_k_chunks": 8,
+  "max_papers": 20,
+  "corpus": "full",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "files": {
+    "data/processed/papers.parquet": "3a4d936d97aa6e01f03810390df367be65f4127dbaa9925cbab9359eae99978a",
+    "data/processed/chunks.jsonl": "f3a3140a1d10fd2926e86cd48c12c56bfe412c2f777fafefd95c09dbd8cc760e",
+    "data/processed/chunks.faiss.json": "78f7592b2bfa62e61fc7ef5dc6ae92279b2143b2edf67148724b02c6b6b505df",
+    "backend/app/services/search.py": "598270f0e49193e8965d532199455798273700fb097d59fe0922ddccb87691fa",
+    "src/navigator/live.py": "67c3058a82eb31f678346a721a67b4dd4ef3d8a928a3541ddcf69150c7dae5d5"
+  },
+  "llm_calls": 0,
+  "finished_at_utc": "2026-12-25T15:15:50.909465+00:00",
+  "results_sha256": "7471286104996c67d194a4befd694f3a3c9970b8fcb0645eefbf403c0d9782bf",
+  "judgments_sha256": "244901ee64a85ac5159f781cbd5686d4c4924ff4d9200d0657dbc84158cf170c"
+}

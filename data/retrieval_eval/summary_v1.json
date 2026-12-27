@@ -1,0 +1,177 @@
+{
+  "labels_sha256": "244901ee64a85ac5159f781cbd5686d4c4924ff4d9200d0657dbc84158cf170c",
+  "paired_questions": [
+    "q01",
+    "q02",
+    "q03",
+    "q04",
+    "q05",
+    "q06",
+    "q07",
+    "q08",
+    "q09",
+    "q10"
+  ],
+  "by_source": {
+    "corpus": {
+      "successful": 10,
+      "errors": 0,
+      "returned": 46,
+      "relevant": 30,
+      "mean_precision_at_5_successful": 0.6,
+      "mean_precision_at_5_paired": 0.6,
+      "queries": [
+        {
+          "question_id": "q01",
+          "status": "ok",
+          "relevant": 1,
+          "precision_at_5": 0.2,
+          "seconds": 1.058
+        },
+        {
+          "question_id": "q02",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 1.093
+        },
+        {
+          "question_id": "q03",
+          "status": "ok",
+          "relevant": 3,
+          "precision_at_5": 0.6,
+          "seconds": 1.072
+        },
+        {
+          "question_id": "q04",
+          "status": "ok",
+          "relevant": 3,
+          "precision_at_5": 0.6,
+          "seconds": 1.091
+        },
+        {
+          "question_id": "q05",
+          "status": "ok",
+          "relevant": 3,
+          "precision_at_5": 0.6,
+          "seconds": 1.071
+        },
+        {
+          "question_id": "q06",
+          "status": "ok",
+          "relevant": 3,
+          "precision_at_5": 0.6,
+          "seconds": 1.775
+        },
+        {
+          "question_id": "q07",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 1.165
+        },
+        {
+          "question_id": "q08",
+          "status": "ok",
+          "relevant": 2,
+          "precision_at_5": 0.4,
+          "seconds": 1.085
+        },
+        {
+          "question_id": "q09",
+          "status": "ok",
+          "relevant": 2,
+          "precision_at_5": 0.4,
+          "seconds": 1.575
+        },
+        {
+          "question_id": "q10",
+          "status": "ok",
+          "relevant": 3,
+          "precision_at_5": 0.6,
+          "seconds": 1.27
+        }
+      ]
+    },
+    "arxiv": {
+      "successful": 10,
+      "errors": 0,
+      "returned": 50,
+      "relevant": 40,
+      "mean_precision_at_5_successful": 0.8,
+      "mean_precision_at_5_paired": 0.8,
+      "queries": [
+        {
+          "question_id": "q01",
+          "status": "ok",
+          "relevant": 1,
+          "precision_at_5": 0.2,
+          "seconds": 2.071
+        },
+        {
+          "question_id": "q02",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 1.721
+        },
+        {
+          "question_id": "q03",
+          "status": "ok",
+          "relevant": 2,
+          "precision_at_5": 0.4,
+          "seconds": 1.991
+        },
+        {
+          "question_id": "q04",
+          "status": "ok",
+          "relevant": 4,
+          "precision_at_5": 0.8,
+          "seconds": 1.897
+        },
+        {
+          "question_id": "q05",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 2.067
+        },
+        {
+          "question_id": "q06",
+          "status": "ok",
+          "relevant": 4,
+          "precision_at_5": 0.8,
+          "seconds": 2.103
+        },
+        {
+          "question_id": "q07",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 1.756
+        },
+        {
+          "question_id": "q08",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 2.814
+        },
+        {
+          "question_id": "q09",
+          "status": "ok",
+          "relevant": 4,
+          "precision_at_5": 0.8,
+          "seconds": 2.313
+        },
+        {
+          "question_id": "q10",
+          "status": "ok",
+          "relevant": 5,
+          "precision_at_5": 1.0,
+          "seconds": 2.043
+        }
+      ]
+    }
+  }
+}

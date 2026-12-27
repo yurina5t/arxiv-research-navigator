@@ -1,0 +1,22 @@
+{
+  "version": "ordinary_questions_v1",
+  "purpose": "Exploratory article relevance; not an independent held-out test",
+  "period": {"from": "2025-11-01", "to": "2026-10-31"},
+  "categories": ["cs.CL", "cs.AI", "cs.IR", "cs.LG"],
+  "k": 5,
+  "translation": "Fixed manually authored English keywords, identical for both sources; automatic LLM translation is not evaluated",
+  "judgment": "1 only if title/abstract describes a direct contribution or evaluation addressing the question; broad mentions and adjacent topics are 0. Unclear cases are flagged for human review, never silently counted as relevant.",
+  "denominator": "Always 5 per successful query; missing results count as 0. Failed requests reported separately; paired quality comparison uses questions completed by both sources.",
+  "questions": [
+    {"id":"q01","question":"Какие методы сжатия контекста используют в RAG и как они влияют на скорость ответа?","query":"RAG context compression inference latency","criterion":"Исследование сжатия извлечённого контекста в RAG с обсуждением эффективности, вычислений или задержки."},
+    {"id":"q02","question":"Как оценивают долговременную память LLM-агентов?","query":"LLM agents long term memory evaluation benchmarks","criterion":"Оценка, бенчмарк или экспериментальный анализ долговременной памяти языковых агентов; общая память нейросетей не подходит."},
+    {"id":"q03","question":"Какие подходы снижают галлюцинации при ответах по документам?","query":"document question answering hallucination reduction grounding","criterion":"Метод или оценка уменьшения неподтверждённых ответов в QA по документам или RAG; простое повышение точности без связи с grounding недостаточно."},
+    {"id":"q04","question":"Как защищают RAG-системы от внедрения вредных инструкций и утечки данных?","query":"RAG prompt injection defense data leakage","criterion":"Атаки, измерение риска или защита prompt injection / утечки данных именно в RAG или retrieval-агентах."},
+    {"id":"q05","question":"Когда графовый поиск полезнее обычного векторного поиска в RAG?","query":"graph retrieval augmented generation vector retrieval comparison","criterion":"Графовый RAG/графовый retrieval с сопоставлением, ограничениями или преимуществами относительно не-графового поиска."},
+    {"id":"q06","question":"Какие бенчмарки проверяют способность LLM-агентов вызывать инструменты?","query":"LLM agents tool use function calling benchmarks","criterion":"Создание или применение бенчмарка/протокола для tool use/function calling языковых агентов, не просто архитектура агента."},
+    {"id":"q07","question":"Как применяют RAG в медицине и какие результаты получают?","query":"medical clinical retrieval augmented generation evaluation","criterion":"Применение или оценка RAG в медицинской/клинической задаче; медицина без retrieval или retrieval без медицинской задачи не подходит."},
+    {"id":"q08","question":"Как выбирают размер и границы фрагментов при индексации документов для RAG?","query":"RAG document chunking chunk size segmentation boundaries","criterion":"Метод, сравнение или анализ разбиения документов на фрагменты для RAG, включая размер или границы."},
+    {"id":"q09","question":"Как проверяют, что цитаты в ответе модели действительно подтверждают её утверждения?","query":"LLM answer citation verification claim evidence attribution","criterion":"Проверка/оценка опоры утверждений или цитат на источники; генерация цитат без проверки подтверждения недостаточна."},
+    {"id":"q10","question":"Как RAG-система решает, когда нужно искать дополнительные сведения?","query":"adaptive retrieval augmented generation when retrieve uncertainty","criterion":"Решение о необходимости, моменте, глубине или остановке дополнительного retrieval по запросу/неопределённости; статическое reranking не подходит."}
+  ]
+}
